@@ -1,8 +1,8 @@
 {
-  "name": "@kaly-dev/react-native",
+  "name": "@socketo/react-native",
   "version": "0.1.0",
   "private": true,
-  "description": "React Native client for Kaly: realtime while the app is open, push when it is closed",
+  "description": "React Native client for Socketo: realtime while the app is open, push when it is closed",
   "keywords": [
     "apns",
     "expo",
@@ -12,7 +12,7 @@
     "realtime",
     "websocket"
   ],
-  "homepage": "https://kaly.dev/docs/react-native",
+  "homepage": "https://socketo.dev/docs/react-native",
   "license": "MIT",
   "files": [
     "dist",

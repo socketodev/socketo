@@ -1,8 +1,8 @@
 {
-  "name": "@kaly-dev/node",
+  "name": "@socketo/node",
   "version": "0.1.0",
   "private": true,
-  "description": "Server SDK for Kaly: user tokens, publish, topic subscriptions, FCM and APNs credentials",
+  "description": "Server SDK for Socketo: user tokens, publish, topic subscriptions, FCM and APNs credentials",
   "keywords": [
     "apns",
     "fcm",
@@ -11,7 +11,7 @@
     "server-sdk",
     "websocket"
   ],
-  "homepage": "https://kaly.dev/docs/node",
+  "homepage": "https://socketo.dev/docs/node",
   "license": "MIT",
   "files": [
     "dist",

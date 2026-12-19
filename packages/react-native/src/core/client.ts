@@ -70,7 +70,7 @@ export interface ClientOptions {
 
 type Handler = (event: PushEvent) => void
 
-const DEFAULT_BASE_URL = 'https://api.kaly.dev'
+const DEFAULT_BASE_URL = 'https://api.socketo.dev'
 const PING = '{"type":"ping"}'
 const PONG_TIMEOUT_MS = 10_000
 const MAX_BACKOFF_SECONDS = 30
@@ -79,8 +79,8 @@ const DEDUPE_MAX = 5000
 const REGISTER_EVERY_MS = 24 * 60 * 60 * 1000
 // Ask for a new token this long before it expires.
 const TOKEN_MARGIN_MS = 60_000
-const SEEN_KEY = 'kaly:seen'
-const DEVICE_KEY = 'kaly:device'
+const SEEN_KEY = 'socketo:seen'
+const DEVICE_KEY = 'socketo:device'
 
 interface StoredDevice {
   readonly deviceId: string

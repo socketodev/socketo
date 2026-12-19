@@ -1,4 +1,4 @@
-// Server SDK for Kaly (start.md → User token, http-api.md, push-setup.md). No dependencies: fetch and WebCrypto,
+// Server SDK for Socketo (start.md → User token, http-api.md, push-setup.md). No dependencies: fetch and WebCrypto,
 // so it runs on Node 20+, Bun, Deno and Workers. Methods never throw: those with a response body
 // resolve to { data, error }, those without (204) to { error }.
 
@@ -61,7 +61,7 @@ export interface ErrorResult {
   readonly error: PushError | null
 }
 
-const DEFAULT_BASE_URL = 'https://api.kaly.dev'
+const DEFAULT_BASE_URL = 'https://api.socketo.dev'
 // The server accepts tokens up to 24 hours ahead (start.md → User token).
 const MAX_TOKEN_SECONDS = 24 * 60 * 60
 const encoder = new TextEncoder()

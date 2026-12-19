@@ -1,13 +1,13 @@
 # Node SDK
 
-Publish events and sign user tokens from your backend with [Kaly](https://kaly.dev). It has no dependencies and runs on Node 20+, Bun, Deno and Cloudflare Workers.
+Publish events and sign user tokens from your backend with [Socketo](https://socketo.dev). It has no dependencies and runs on Node 20+, Bun, Deno and Cloudflare Workers.
 
 ```sh
-npm install @kaly-dev/node
+npm install @socketo/node
 ```
 
 ```ts
-import { PushClient } from '@kaly-dev/node'
+import { PushClient } from '@socketo/node'
 
 const push = new PushClient({
   appId: process.env.PUSH_APP_ID!,
@@ -22,7 +22,7 @@ const { data, error } = await push.publish({
 })
 ```
 
-Keep the app secret on your server. For the [local server](https://kaly.dev/docs/local-server), add `baseUrl: 'http://localhost:4400'`.
+Keep the app secret on your server. For the [local server](https://socketo.dev/docs/local-server), add `baseUrl: 'http://localhost:4400'`.
 
 ## Errors
 
@@ -34,12 +34,12 @@ if (error) {
 }
 ```
 
-| `error`      | Value                                                                                               |
-| ------------ | --------------------------------------------------------------------------------------------------- |
-| `status`     | The HTTP status, or `0` when there was no answer                                                    |
-| `code`       | A code from the [HTTP API](https://kaly.dev/docs/http-api#errors), `network`, or `invalid_argument` |
-| `errors`     | Every mistake in the request, with its `path`                                                       |
-| `retryAfter` | Seconds to wait, with `rate_limited`                                                                |
+| `error`      | Value                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| `status`     | The HTTP status, or `0` when there was no answer                                                       |
+| `code`       | A code from the [HTTP API](https://socketo.dev/docs/http-api#errors), `network`, or `invalid_argument` |
+| `errors`     | Every mistake in the request, with its `path`                                                          |
+| `retryAfter` | Seconds to wait, with `rate_limited`                                                                   |
 
 The SDK does not retry by itself.
 
@@ -59,7 +59,7 @@ It is valid for an hour. Pass `{ expiresIn }` in seconds for another time, up to
 
 ## Publish
 
-`to` is a user or a topic: `{ userId: 'u_123' }` or `{ topic: 'streamer:42' }`. Leave out `push` for events that only matter while the app is open. An event is at most 4 KB: for long content, send an id and let the app load the rest. All fields are in the [HTTP API](https://kaly.dev/docs/http-api#publish-an-event).
+`to` is a user or a topic: `{ userId: 'u_123' }` or `{ topic: 'streamer:42' }`. Leave out `push` for events that only matter while the app is open. An event is at most 4 KB: for long content, send an id and let the app load the rest. All fields are in the [HTTP API](https://socketo.dev/docs/http-api#publish-an-event).
 
 Pass an array to publish up to 100 events in one request:
 

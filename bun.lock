@@ -56,7 +56,7 @@
       },
     },
     "packages/node": {
-      "name": "@kaly-dev/node",
+      "name": "@socketo/node",
       "version": "0.1.0",
       "devDependencies": {
         "rolldown": "^1.5.1",
@@ -64,7 +64,7 @@
       },
     },
     "packages/react-native": {
-      "name": "@kaly-dev/react-native",
+      "name": "@socketo/react-native",
       "version": "0.1.0",
       "devDependencies": {
         "@react-native-async-storage/async-storage": "^3.1.1",
@@ -391,10 +391,6 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@kaly-dev/node": ["@kaly-dev/node@workspace:packages/node"],
-
-    "@kaly-dev/react-native": ["@kaly-dev/react-native@workspace:packages/react-native"],
-
     "@noxcturnal/noxcturnal-darwin-arm64": ["@noxcturnal/noxcturnal-darwin-arm64@0.2.3", "", { "os": "darwin", "cpu": "arm64" }, "sha512-dgsKMmPAQ4NNmQm008jPRRQ5TB4s6s4CpQSJi9G2s+0DutGZLkpTqsmJIKZXWFzFnxZidkVkHwtKlMF3awXU0w=="],
 
     "@noxcturnal/noxcturnal-darwin-x64": ["@noxcturnal/noxcturnal-darwin-x64@0.2.3", "", { "os": "darwin", "cpu": "x64" }, "sha512-3jpg3krHTF55RPcXUb91G9Zq0kzj9P8NNqUJLdy3jR/QyN9+524qp6gfWhpORVtFS2ynseh7is06x9r7SkS83g=="],
@@ -564,6 +560,10 @@
     "@socketo/cli": ["@socketo/cli@workspace:packages/cli"],
 
     "@socketo/core": ["@socketo/core@workspace:packages/core"],
+
+    "@socketo/node": ["@socketo/node@workspace:packages/node"],
+
+    "@socketo/react-native": ["@socketo/react-native@workspace:packages/react-native"],
 
     "@socketo/server": ["@socketo/server@workspace:apps/server"],
 

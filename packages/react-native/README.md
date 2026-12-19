@@ -1,15 +1,15 @@
 # React Native SDK
 
-Receive events and notifications in your app with [Kaly](https://kaly.dev). It works in Expo development builds and in React Native apps with Expo modules, but not in Expo Go.
+Receive events and notifications in your app with [Socketo](https://socketo.dev). It works in Expo development builds and in React Native apps with Expo modules, but not in Expo Go.
 
 ```sh
-npx expo install @kaly-dev/react-native expo-notifications @react-native-async-storage/async-storage @react-native-community/netinfo
+npx expo install @socketo/react-native expo-notifications @react-native-async-storage/async-storage @react-native-community/netinfo
 ```
 
 Create one client when the user logs in, or when the app starts with a user already logged in:
 
 ```ts
-import { createPushClient } from '@kaly-dev/react-native'
+import { createPushClient } from '@socketo/react-native'
 
 const push = createPushClient({
   appId: 'your-app-id',
@@ -24,7 +24,7 @@ push.on('message.created', (event) => {
 })
 ```
 
-`tokenProvider` gets a [user token](https://kaly.dev/docs/node#sign-user-tokens) from your backend. The client connects while the app is open, reconnects by itself and hands you each event once.
+`tokenProvider` gets a [user token](https://socketo.dev/docs/node#sign-user-tokens) from your backend. The client connects while the app is open, reconnects by itself and hands you each event once.
 
 Do not create it where it can run again, such as in a component's render: each client is another connection, and only `logout()` ends it.
 
@@ -32,7 +32,7 @@ Do not create it where it can run again, such as in a component's render: each c
 
 ## Notifications
 
-[Set up push](https://kaly.dev/docs/push-setup) first, then ask the user:
+[Set up push](https://socketo.dev/docs/push-setup) first, then ask the user:
 
 ```ts
 const allowed = await push.enablePush()
@@ -76,7 +76,7 @@ Live events go on. `off` is `false` when it did not work, for example offline: n
 
 ### Opened notifications and buttons
 
-Opened notifications are reported to your dashboard by themselves. For buttons, see [Action buttons](https://kaly.dev/docs/action-buttons).
+Opened notifications are reported to your dashboard by themselves. For buttons, see [Action buttons](https://socketo.dev/docs/action-buttons).
 
 ## Log out
 
@@ -85,7 +85,7 @@ const { deviceId } = push
 await push.logout()
 ```
 
-Do this before you clear your own session. Then send the `deviceId` with your own logout request, so your backend [removes the device](https://kaly.dev/docs/node#log-out) too. If the phone is offline, keep the `deviceId` and send it later.
+Do this before you clear your own session. Then send the `deviceId` with your own logout request, so your backend [removes the device](https://socketo.dev/docs/node#log-out) too. If the phone is offline, keep the `deviceId` and send it later.
 
 `deviceId` is `undefined` when no device is registered, for example when the user has notifications off.
 
@@ -103,7 +103,7 @@ Notifications now also arrive while the app is open. To show them, set a [notifi
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `appId`         | From the dashboard                                                                                                                             |
 | `tokenProvider` | Returns a user token; called again when one expires                                                                                            |
-| `baseUrl`       | Only for the [local server](https://kaly.dev/docs/local-server)                                                                                |
+| `baseUrl`       | Only for the [local server](https://socketo.dev/docs/local-server)                                                                             |
 | `realtime`      | `false` for notifications only                                                                                                                 |
 | `apnsSandbox`   | Whether iOS tokens are for development; on in development builds                                                                               |
 | `onStateChange` | Called with `idle`, `connecting`, `ready`, `waiting` (before it tries again) or `stopped` (after logout). At `ready`, load what the app missed |
