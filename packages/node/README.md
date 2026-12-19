@@ -1,0 +1,94 @@
+# Node SDK
+
+Publish events and sign user tokens from your backend with [Kaly](https://kaly.dev). It has no dependencies and runs on Node 20+, Bun, Deno and Cloudflare Workers.
+
+```sh
+npm install @kaly-dev/node
+```
+
+```ts
+import { PushClient } from '@kaly-dev/node'
+
+const push = new PushClient({
+	appId: process.env.PUSH_APP_ID!,
+	appSecret: process.env.PUSH_APP_SECRET!,
+})
+
+const { data, error } = await push.publish({
+	to: { userId: 'u_123' },
+	event: 'message.created',
+	data: { chatId: 'c_9', text: 'hi' },
+	push: { title: 'New message', body: 'hi' },
+})
+```
+
+Keep the app secret on your server. For the [local server](https://kaly.dev/docs/local-server), add `baseUrl: 'http://localhost:4400'`.
+
+## Errors
+
+Methods do not throw: check `error` first.
+
+```ts
+if (error) {
+	console.error(error.status, error.code, error.message)
+}
+```
+
+| `error` | Value |
+| --- | --- |
+| `status` | The HTTP status, or `0` when there was no answer |
+| `code` | A code from the [HTTP API](https://kaly.dev/docs/http-api#errors), `network`, or `invalid_argument` |
+| `errors` | Every mistake in the request, with its `path` |
+| `retryAfter` | Seconds to wait, with `rate_limited` |
+
+The SDK does not retry by itself.
+
+## Sign user tokens
+
+Your app asks your backend for a token. Sign one for the user who is logged in:
+
+```ts
+app.get('/push-token', requireLogin, async (req, res) => {
+	const { data: token, error } = await push.createUserToken(req.user.id)
+	if (error) return res.status(500).end()
+	res.json({ token })
+})
+```
+
+It is valid for an hour. Pass `{ expiresIn }` in seconds for another time, up to 24 hours.
+
+## Publish
+
+`to` is a user or a topic: `{ userId: 'u_123' }` or `{ topic: 'streamer:42' }`. Leave out `push` for events that only matter while the app is open. An event is at most 4 KB: for long content, send an id and let the app load the rest. All fields are in the [HTTP API](https://kaly.dev/docs/http-api#publish-an-event).
+
+Pass an array to publish up to 100 events in one request:
+
+```ts
+const { data, error } = await push.publish([event1, event2])
+// data.eventIds, in the same order
+```
+
+When you retry, set your own `eventId` on the event, so the app can drop the second copy.
+
+## Topics
+
+```ts
+await push.subscribe('streamer:42', 'u_123')
+await push.unsubscribe('streamer:42', 'u_123')
+```
+
+## Log out
+
+Call this from your logout endpoint, with the `deviceId` your app sent:
+
+```ts
+if (deviceId) {
+	await push.removeDevice(userId, deviceId)
+}
+```
+
+The app has no `deviceId` when the user has notifications off. For "log out everywhere", call `removeAllDevices(userId)`.
+
+## License
+
+MIT

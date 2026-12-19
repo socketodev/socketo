@@ -1,0 +1,621 @@
+// Platform-free client core (start.md). Uses only the globals React Native and Bun share
+// (WebSocket, fetch, timers); the RN layer feeds app state, network changes and pushes in.
+
+export type Platform = 'android' | 'ios'
+export type ConnectionState = 'idle' | 'connecting' | 'ready' | 'waiting' | 'stopped'
+export type Json =
+	| string
+	| number
+	| boolean
+	| null
+	| ReadonlyArray<Json>
+	| { readonly [key: string]: Json }
+
+export interface JsonObject {
+	readonly [key: string]: Json
+}
+
+export interface PushContent {
+	readonly title: string
+	readonly body: string
+	readonly category?: string
+}
+
+export interface PushEvent {
+	readonly event: string
+	readonly eventId: string
+	readonly topic: string | null
+	readonly data: JsonObject
+	// Present when the event has a push fallback.
+	readonly push?: PushContent
+}
+
+export interface ClientError {
+	readonly code: string
+	readonly message: string
+}
+
+// Key-value storage (AsyncStorage in the RN layer).
+export interface Storage {
+	getItem(key: string): Promise<string | null>
+	setItem(key: string, value: string): Promise<void>
+	removeItem(key: string): Promise<void>
+}
+
+export interface DeviceToken {
+	readonly token: string
+	readonly provider?: 'fcm' | 'apns'
+	readonly sandbox?: boolean
+}
+
+export interface ClientOptions {
+	readonly appId: string
+	// Sent once, when the device is registered (start.md → Register the device).
+	readonly platform: Platform
+	// Your backend's user token for the logged-in user (start.md → User token).
+	readonly tokenProvider: () => Promise<string>
+	readonly storage: Storage
+	readonly baseUrl?: string
+	// false: a push-only client (how-it-works.md → Notifications only). It never opens a socket, so its user is not an MAU;
+	// events come only as pushes, and receipts go over HTTP. Defaults to true.
+	readonly realtime?: boolean
+	readonly onStateChange?: (state: ConnectionState) => void
+	readonly onError?: (error: ClientError) => void
+}
+
+type Handler = (event: PushEvent) => void
+
+const DEFAULT_BASE_URL = 'https://api.kaly.dev'
+const PING = '{"type":"ping"}'
+const PONG_TIMEOUT_MS = 10_000
+const MAX_BACKOFF_SECONDS = 30
+const DEDUPE_MS = 24 * 60 * 60 * 1000
+const DEDUPE_MAX = 5000
+const REGISTER_EVERY_MS = 24 * 60 * 60 * 1000
+// Ask for a new token this long before it expires.
+const TOKEN_MARGIN_MS = 60_000
+const SEEN_KEY = 'kaly:seen'
+const DEVICE_KEY = 'kaly:device'
+
+interface StoredDevice {
+	readonly deviceId: string
+	readonly token: string
+	readonly provider: string
+	readonly sandbox: boolean
+	readonly at: number
+}
+
+function parseStoredDevice(text: string | null): StoredDevice | undefined {
+	const value = parseJson(text ?? '')
+	if (!isRecord(value)) {
+		return undefined
+	}
+	const { deviceId, token, provider, sandbox, at } = value
+	return typeof deviceId === 'string' &&
+		typeof token === 'string' &&
+		typeof provider === 'string' &&
+		typeof sandbox === 'boolean' &&
+		typeof at === 'number'
+		? { deviceId, token, provider, sandbox, at }
+		: undefined
+}
+
+function isRecord(value: Json | undefined): value is JsonObject {
+	return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function stringField(value: JsonObject, key: string) {
+	const field = value[key]
+	return typeof field === 'string' ? field : undefined
+}
+
+function parseJson(text: string): Json | undefined {
+	try {
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- JSON.parse yields JSON values
+		const value: Json = JSON.parse(text)
+		return value
+	} catch {
+		return undefined
+	}
+}
+
+// The token's exp in ms; the client does not verify it, the server does.
+function tokenExpiry(token: string) {
+	const claims = parseJson(
+		atob((token.split('.')[1] ?? '').replaceAll('-', '+').replaceAll('_', '/')),
+	)
+	const exp = isRecord(claims) ? claims.exp : undefined
+	return typeof exp === 'number' ? exp * 1000 : 0
+}
+
+function parsePush(value: Json | undefined): PushContent | undefined {
+	if (!isRecord(value)) {
+		return undefined
+	}
+	const title = stringField(value, 'title')
+	const body = stringField(value, 'body')
+	const category = stringField(value, 'category')
+	if (title === undefined || body === undefined) {
+		return undefined
+	}
+	return category === undefined ? { title, body } : { title, body, category }
+}
+
+// A server `event` message (start.md → Events), or undefined for anything else.
+function parseEvent(message: JsonObject): PushEvent | undefined {
+	const event = stringField(message, 'event')
+	const eventId = stringField(message, 'eventId')
+	const topic = message.topic === null ? null : stringField(message, 'topic')
+	const { data } = message
+	if (event === undefined || eventId === undefined || topic === undefined || !isRecord(data)) {
+		return undefined
+	}
+	const push = parsePush(message.push)
+	const base = { event, eventId, topic, data }
+	return push === undefined ? base : { ...base, push }
+}
+
+export class CoreClient {
+	readonly #options: ClientOptions
+	readonly #baseUrl: string
+	readonly #handlers = new Map<string, Set<Handler>>()
+	readonly #seen = new Map<string, number>()
+	readonly #opened = new Set<string>()
+	#state: ConnectionState = 'idle'
+	#socket: WebSocket | undefined
+	#connectionId: string | undefined
+	#token: { readonly value: string; readonly expiresAt: number } | undefined
+	// Until logout: the client then never reconnects; create a new one for the next user.
+	#started = true
+	#foreground = true
+	#online = true
+	#attempt = 0
+	#retryAfterMs = 0
+	#timers = new Set<ReturnType<typeof setTimeout>>()
+	#pingTimer: ReturnType<typeof setInterval> | undefined
+	#pongTimer: ReturnType<typeof setTimeout> | undefined
+	#loaded: Promise<void> | undefined
+	#device: StoredDevice | undefined
+
+	// Connects on its own: create it after login. The socket then follows app state and
+	// the network (setAppState, networkChanged); there is no connect or disconnect.
+	constructor(options: ClientOptions) {
+		this.#options = options
+		this.#baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, '')
+		void this.#load().then(() => this.#connectIfWanted())
+	}
+
+	get state() {
+		return this.#state
+	}
+
+	get connectionId() {
+		return this.#connectionId
+	}
+
+	// Known once a device is registered; send it to your backend's logout (removeDevice).
+	get deviceId() {
+		return this.#device?.deviceId
+	}
+
+	// From the platform's app state: the socket closes at once in the background on both platforms;
+	// from then on events come as pushes the system shows (start.md → Foreground and background). A grace period would
+	// race Android's cached apps freezer, which can freeze the app ~10 s after backgrounding.
+	async setAppState(state: 'active' | 'background') {
+		if (state === 'active') {
+			this.#foreground = true
+			this.#connectIfWanted()
+			return
+		}
+		this.#foreground = false
+		this.#close(1000)
+		await this.#saveSeen()
+	}
+
+	// From the platform's network state: a changed network may have killed the socket without a
+	// close frame, so reconnect at once (start.md → Reconnect).
+	networkChanged(online: boolean) {
+		this.#online = online
+		this.#close(1000)
+		this.#attempt = 0
+		this.#connectIfWanted()
+	}
+
+	on(event: string, handler: Handler) {
+		const handlers = this.#handlers.get(event) ?? new Set()
+		handlers.add(handler)
+		this.#handlers.set(event, handlers)
+	}
+
+	off(event: string, handler: Handler) {
+		this.#handlers.get(event)?.delete(handler)
+	}
+
+	// A push's data (start.md → What a push contains: eventId, event, topic, payload as JSON text), from a tapped
+	// notification or a data-only push. Dispatched once per eventId across both channels; resolves
+	// to the parsed event either way.
+	async handlePushData(data: {
+		readonly [key: string]: string | undefined
+	}): Promise<PushEvent | undefined> {
+		await this.#load()
+		const { eventId, event, topic, payload, title, body, category } = data
+		const parsed = parseJson(payload ?? '')
+		if (eventId === undefined || event === undefined || !isRecord(parsed)) {
+			return undefined
+		}
+		const base = { event, eventId, topic: topic ?? null, data: parsed }
+		const pushEvent =
+			title === undefined || body === undefined
+				? base
+				: { ...base, push: category === undefined ? { title, body } : { title, body, category } }
+		this.#dispatch(pushEvent)
+		return pushEvent
+	}
+
+	// The user opened a notification (start.md → Worth adding). Reported once per eventId.
+	async reportOpened(eventId: string) {
+		if (this.#opened.has(eventId)) {
+			return
+		}
+		this.#opened.add(eventId)
+		const message = JSON.stringify({ type: 'receipts', opened: [eventId] })
+		if (this.#state === 'ready' && this.#socket !== undefined) {
+			this.#socket.send(message)
+			return
+		}
+		this.#httpError(
+			'POST /receipts',
+			await this.#http('POST', '/receipts', JSON.stringify({ opened: [eventId] })),
+		)
+	}
+
+	// Registers the native push token (start.md → Register the device): the first call creates the device and gets
+	// its deviceId, later ones only send a new token. Skipped when nothing changed in the last 24
+	// hours; resolves to whether a request was made and succeeded.
+	async registerDevice(device: DeviceToken) {
+		await this.#load()
+		const record = {
+			token: device.token,
+			provider: device.provider ?? 'fcm',
+			sandbox: device.sandbox ?? false,
+		}
+		const stored = this.#device
+		if (
+			stored !== undefined &&
+			stored.token === record.token &&
+			stored.provider === record.provider &&
+			stored.sandbox === record.sandbox &&
+			Date.now() - stored.at < REGISTER_EVERY_MS
+		) {
+			return false
+		}
+		if (stored !== undefined) {
+			const updated = await this.#http('PUT', `/devices/${stored.deviceId}`, JSON.stringify(record))
+			if (updated?.ok === true) {
+				await this.#saveDevice({ ...record, deviceId: stored.deviceId, at: Date.now() })
+				return true
+			}
+			// Any other answer than 404 (device gone): try again on the next call.
+			if (updated?.status !== 404) {
+				this.#httpError('PUT /devices', updated)
+				return false
+			}
+		}
+		const created = await this.#http(
+			'POST',
+			'/devices',
+			JSON.stringify({ platform: this.#options.platform, ...record }),
+		)
+		const json: Json | undefined =
+			created?.ok === true ? parseJson(await created.text()) : undefined
+		// The body is { data: { deviceId }, meta } (start.md → Register the device).
+		const data = isRecord(json) ? json.data : undefined
+		const deviceId = isRecord(data) ? stringField(data, 'deviceId') : undefined
+		if (deviceId === undefined) {
+			this.#httpError('POST /devices', created)
+			return false
+		}
+		await this.#saveDevice({ ...record, deviceId, at: Date.now() })
+		return true
+	}
+
+	// The user turned notifications off: the device gets no more pushes, the socket stays. Resolves to
+	// whether it worked; after a failure the device is kept, so the call can be repeated.
+	async unregisterDevice() {
+		await this.#load()
+		if (this.#device === undefined) {
+			return true
+		}
+		const removed = await this.#http('DELETE', `/devices/${this.#device.deviceId}`)
+		if (removed?.ok !== true) {
+			this.#httpError('DELETE /devices', removed)
+			return false
+		}
+		this.#device = undefined
+		await this.#options.storage.removeItem(DEVICE_KEY)
+		return true
+	}
+
+	// The device stops getting this user's pushes and the socket closes for good. Resolves to whether
+	// the device was unregistered; the RN layer also deletes an FCM token.
+	async logout() {
+		await this.#load()
+		const deviceId = this.#device?.deviceId
+		this.#device = undefined
+		await this.#options.storage.removeItem(DEVICE_KEY)
+		const removed =
+			deviceId === undefined ? undefined : await this.#http('DELETE', `/devices/${deviceId}`)
+		this.#httpError('DELETE /devices', removed)
+		this.#started = false
+		this.#close(1000)
+		this.#token = undefined
+		await this.#saveSeen()
+		return deviceId === undefined || removed?.ok === true
+	}
+
+	#setState(state: ConnectionState) {
+		if (this.#state !== state) {
+			this.#state = state
+			this.#options.onStateChange?.(state)
+		}
+	}
+
+	#error(code: string, message: string) {
+		this.#options.onError?.({ code, message })
+	}
+
+	#load() {
+		// An unreadable store starts with an empty dedupe set.
+		this.#loaded ??= Promise.all([
+			this.#options.storage.getItem(SEEN_KEY),
+			this.#options.storage.getItem(DEVICE_KEY),
+		])
+			.then(([seen, device]) => {
+				this.#device = parseStoredDevice(device)
+				const stored = parseJson(seen ?? '')
+				if (isRecord(stored)) {
+					for (const [eventId, at] of Object.entries(stored)) {
+						if (typeof at === 'number') {
+							this.#seen.set(eventId, at)
+						}
+					}
+				}
+			})
+			.catch(() => undefined)
+		return this.#loaded
+	}
+
+	async #saveDevice(device: StoredDevice) {
+		this.#device = device
+		await this.#options.storage.setItem(DEVICE_KEY, JSON.stringify(device))
+	}
+
+	// Written only on backgrounding and logout (start.md → Worth adding).
+	async #saveSeen() {
+		this.#pruneSeen()
+		await this.#options.storage.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries(this.#seen)))
+	}
+
+	#pruneSeen() {
+		const cutoff = Date.now() - DEDUPE_MS
+		for (const [eventId, at] of this.#seen) {
+			if (at < cutoff || this.#seen.size > DEDUPE_MAX) {
+				this.#seen.delete(eventId)
+			}
+		}
+	}
+
+	#dispatch(event: PushEvent) {
+		if (this.#seen.has(event.eventId)) {
+			return
+		}
+		this.#seen.set(event.eventId, Date.now())
+		if (this.#seen.size > DEDUPE_MAX) {
+			this.#pruneSeen()
+		}
+		for (const name of [event.event, '*']) {
+			for (const handler of this.#handlers.get(name) ?? []) {
+				handler(event)
+			}
+		}
+	}
+
+	async #userToken(fresh: boolean) {
+		if (
+			!fresh &&
+			this.#token !== undefined &&
+			this.#token.expiresAt - TOKEN_MARGIN_MS > Date.now()
+		) {
+			return this.#token.value
+		}
+		const value = await this.#options.tokenProvider()
+		this.#token = { value, expiresAt: tokenExpiry(value) }
+		return value
+	}
+
+	// undefined when no response came (reported as a network error).
+	async #http(method: string, path: string, body?: string) {
+		try {
+			const response = await fetch(`${this.#baseUrl}/v1/apps/${this.#options.appId}${path}`, {
+				method,
+				headers: {
+					Authorization: `Bearer ${await this.#userToken(false)}`,
+					'Content-Type': 'application/json',
+				},
+				body,
+			})
+			if (response.status === 401) {
+				this.#token = undefined
+			}
+			return response
+		} catch (error) {
+			this.#error('network', error instanceof Error ? error.message : String(error))
+			return undefined
+		}
+	}
+
+	#httpError(what: string, response: Response | undefined) {
+		if (response !== undefined && !response.ok) {
+			this.#error('http', `${what}: HTTP ${response.status}`)
+		}
+	}
+
+	#wanted() {
+		return (
+			this.#options.realtime !== false &&
+			this.#started &&
+			this.#foreground &&
+			this.#online &&
+			this.#state !== 'stopped'
+		)
+	}
+
+	#connectIfWanted() {
+		if (this.#wanted() && this.#socket === undefined && this.#state !== 'waiting') {
+			void this.#connect(false)
+		}
+	}
+
+	async #connect(freshToken: boolean) {
+		this.#setState('connecting')
+		let token: string
+		try {
+			token = await this.#userToken(freshToken)
+		} catch (error) {
+			this.#error('token', error instanceof Error ? error.message : String(error))
+			this.#backoff()
+			return
+		}
+		if (!this.#wanted() || this.#socket !== undefined) {
+			return
+		}
+		const url = `${this.#baseUrl.replace(/^http/, 'ws')}/v1/apps/${this.#options.appId}/ws?token=${encodeURIComponent(token)}`
+		const socket = new WebSocket(url)
+		this.#socket = socket
+		socket.addEventListener('message', (message) => this.#onMessage(socket, String(message.data)))
+		socket.addEventListener('close', (close) => this.#onClose(socket, close.code ?? 1006))
+	}
+
+	#onMessage(socket: WebSocket, text: string) {
+		const message = parseJson(text)
+		if (!isRecord(message) || socket !== this.#socket) {
+			return
+		}
+		switch (stringField(message, 'type')) {
+			case 'ready': {
+				this.#attempt = 0
+				this.#retryAfterMs = 0
+				this.#connectionId = stringField(message, 'connectionId')
+				const heartbeat = typeof message.heartbeat === 'number' ? message.heartbeat : 15
+				this.#startPing(socket, heartbeat * 1000)
+				this.#setState('ready')
+				break
+			}
+			case 'pong': {
+				clearTimeout(this.#pongTimer)
+				break
+			}
+			case 'event': {
+				const event = parseEvent(message)
+				if (event !== undefined) {
+					this.#dispatch(event)
+				}
+				break
+			}
+			case 'error': {
+				const retryAfter = message.retryAfter
+				this.#retryAfterMs = typeof retryAfter === 'number' ? retryAfter * 1000 : 0
+				this.#error(stringField(message, 'code') ?? 'error', stringField(message, 'message') ?? '')
+				break
+			}
+			default: {
+				break
+			}
+		}
+	}
+
+	#startPing(socket: WebSocket, intervalMs: number) {
+		clearInterval(this.#pingTimer)
+		this.#pingTimer = setInterval(() => {
+			socket.send(PING)
+			clearTimeout(this.#pongTimer)
+			// No pong: the connection is dead even if no close came (start.md → Worth adding).
+			this.#pongTimer = setTimeout(() => {
+				this.#drop(socket)
+				this.#backoff()
+			}, PONG_TIMEOUT_MS)
+		}, intervalMs)
+	}
+
+	// start.md → Close codes: what to do depends on the close code's range.
+	#onClose(socket: WebSocket, code: number) {
+		if (socket !== this.#socket) {
+			return
+		}
+		this.#drop(socket)
+		if (code >= 4000 && code < 4100) {
+			this.#setState('stopped')
+			this.#error(`close_${code}`, 'The server refused the connection; check the configuration')
+			return
+		}
+		if (!this.#wanted()) {
+			this.#setState('idle')
+			return
+		}
+		if (code >= 4100 && code < 4200 && this.#attempt === 0) {
+			// One immediate retry with a new token; a second refusal backs off.
+			this.#attempt = 1
+			void this.#connect(true)
+			return
+		}
+		if (code >= 4100 && code < 4200) {
+			this.#token = undefined
+		}
+		this.#backoff()
+	}
+
+	#drop(socket: WebSocket) {
+		clearInterval(this.#pingTimer)
+		clearTimeout(this.#pongTimer)
+		if (this.#socket === socket) {
+			this.#socket = undefined
+			this.#connectionId = undefined
+		}
+	}
+
+	// Full jitter (start.md → Reconnect), at least the server's retryAfter.
+	#backoff() {
+		if (!this.#wanted()) {
+			this.#setState('idle')
+			return
+		}
+		const jitter = Math.random() * Math.min(MAX_BACKOFF_SECONDS, 2 ** this.#attempt) * 1000
+		this.#attempt += 1
+		this.#setState('waiting')
+		const timer = setTimeout(
+			() => {
+				this.#timers.delete(timer)
+				this.#setState('connecting')
+				this.#connectIfWanted()
+			},
+			Math.max(jitter, this.#retryAfterMs),
+		)
+		this.#timers.add(timer)
+	}
+
+	// Our own close: no reconnect from its close event.
+	#close(code: number) {
+		for (const timer of this.#timers) {
+			clearTimeout(timer)
+		}
+		this.#timers.clear()
+		const socket = this.#socket
+		if (socket !== undefined) {
+			this.#drop(socket)
+			socket.close(code)
+		}
+		if (this.#state !== 'stopped') {
+			this.#setState('idle')
+		}
+	}
+}
