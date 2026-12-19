@@ -1,9 +1,10 @@
 // Sockets and delivery (start.md): Pusher's protocol 7 on /v1/apps/{appId}/ws, signed in by our
 // user token. A user with a connected socket gets the event on their user channel and no push on
-// any device; a user without one gets a push on every device, captured here instead of sent.
+// any device, unless the push says always; a user without one gets a push on every device,
+// captured here instead of sent.
 // shortcut: the push app has its own core namespace, apart from the Pusher side's app (another
-// key and secret by default), so a socket on /app/{key} does not get /v1 publishes; join them if a
-// customer needs pusher-js against the local server.
+// key and secret by default), so a socket on /app/{key} does not get /v1 publishes, nor a topic's
+// channel; join them if a customer needs pusher-js against the local server.
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
@@ -192,7 +193,9 @@ export class Hub {
     if (push === undefined) {
       return
     }
-    for (const userId of userIds.filter((id) => !connected.has(id))) {
+    for (const userId of userIds.filter(
+      (id) => push.always === true || !connected.has(id),
+    )) {
       for (const device of this.#state.userDevices(userId)) {
         const captured: CapturedPush = {
           eventId: publication.eventId,

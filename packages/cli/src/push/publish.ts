@@ -4,7 +4,15 @@ import { randomUUID } from 'node:crypto'
 
 import { HttpError } from './http.ts'
 import type { Json, JsonObject } from './json.ts'
-import { NAME, TOPIC, USER_ID, onlyKeys, record, text } from './validate.ts'
+import {
+  NAME,
+  TOPIC,
+  USER_ID,
+  onlyKeys,
+  optionalBoolean,
+  record,
+  text,
+} from './validate.ts'
 
 const MAX_EVENT_BYTES = 4096
 const MAX_BATCH_EVENTS = 100
@@ -15,7 +23,12 @@ export interface PushContent {
   readonly title: string
   readonly body: string
   readonly category?: string
+  // Push every device, even of a connected user.
+  readonly always?: boolean
 }
+
+// A PushContent while it is built.
+type PushContentDraft = { -readonly [K in keyof PushContent]: PushContent[K] }
 
 export interface Publication {
   readonly to: { readonly userId: string } | { readonly topic: string }
@@ -50,16 +63,21 @@ function pushContent(
     return undefined
   }
   const push = record(value, path)
-  onlyKeys(push, ['title', 'body', 'category'], path)
-  const title = text(push.title, [...path, 'title'])
-  const body = text(push.body, [...path, 'body'])
-  return push.category === undefined
-    ? { title, body }
-    : {
-        title,
-        body,
-        category: text(push.category, [...path, 'category'], { pattern: NAME }),
-      }
+  onlyKeys(push, ['title', 'body', 'category', 'always'], path)
+  const content: PushContentDraft = {
+    title: text(push.title, [...path, 'title']),
+    body: text(push.body, [...path, 'body']),
+  }
+  if (push.category !== undefined) {
+    content.category = text(push.category, [...path, 'category'], {
+      pattern: NAME,
+    })
+  }
+  const always = optionalBoolean(push.always, [...path, 'always'])
+  if (always !== undefined) {
+    content.always = always
+  }
+  return content
 }
 
 // shortcut: stops at the first mistake, where the Worker lists all of them; enough for local work.
