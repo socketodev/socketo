@@ -372,11 +372,34 @@ export class RealtimeNamespace {
     }
 
     const info = isRecord(parsed.user_info) ? parsed.user_info : {}
+    this.completeSignin(session, userId, info, userData)
+  }
+
+  // Signs a connection in without pusher:signin, for a server that authenticated the user itself
+  // (a token or a session cookie at the upgrade). It checks nothing: the caller must have.
+  // The client gets pusher:signin_success as after its own signin. False when the socket is
+  // unknown, signed in as someone else, or over the state limit (then it got pusher:error).
+  public signInVerified(socketId: string, userId: string, info: UserInfo = {}) {
+    const session = this.sessions.get(socketId)
+    if (!session || (session.user && session.user.userId !== userId)) {
+      return false
+    }
+    const userData = JSON.stringify({ id: userId, user_info: info })
+    return this.completeSignin(session, userId, info, userData)
+  }
+
+  private completeSignin(
+    session: Session,
+    userId: string,
+    info: UserInfo,
+    userData: string,
+  ) {
     const state = encodeState(session, { user: { userId, info } })
     if (this.overBudget(state)) {
       this.sendError(session, 4300, 'Connection state limit reached')
-      return
+      return false
     }
+    const isNew = !session.user
     if (session.user) session.user.info = info
     else this.signIn(session, userId, info)
     session.connection.save?.(state)
@@ -384,6 +407,8 @@ export class RealtimeNamespace {
       event: 'pusher:signin_success',
       data: { user_data: userData },
     })
+    if (isNew) this.emit(() => this.hooks.onSignin?.(userId, session.id))
+    return true
   }
 
   private handleSubscribe(session: Session, rawData: JsonValue | undefined) {

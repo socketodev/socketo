@@ -70,6 +70,8 @@ export type RealtimeHooks = {
   onMemberRemoved?: (channel: string, userId: string) => void
   // data is the event's data as sent, a string.
   onClientEvent?: (event: BroadcastEvent) => void
+  // A connection signed in, by pusher:signin or signInVerified; not on restore().
+  onSignin?: (userId: string, socketId: string) => void
 }
 
 export type EventPayload = {
