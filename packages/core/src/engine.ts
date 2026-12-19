@@ -302,6 +302,13 @@ export class RealtimeNamespace {
     return { occupied: true, ...this.attributes(channel, options?.info) }
   }
 
+  // The ids of the connections the user is signed in on.
+  public getUserSocketIds(userId: string): string[] {
+    return [...(this.users.get(userId)?.keys() ?? [])].map(
+      (session) => session.id,
+    )
+  }
+
   public queryChannelUsers(channel: string): { id: string }[] | null {
     return this.getChannelUsers(channel)
   }
