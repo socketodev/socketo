@@ -645,9 +645,10 @@ describe('RealtimeNamespace', () => {
     // Verify results are structuredClone serializable (required for Cloudflare Durable Object RPC)
     expect(() => structuredClone(query)).not.toThrow()
     expect(() => structuredClone(triggerRes)).not.toThrow()
-    expect(structuredClone(triggerRes.channels)).toEqual({
-      __proto__: { subscription_count: 1 },
-    })
+    // An object literal's `__proto__` sets the prototype, not a key: compare the own entries.
+    expect(Object.entries(structuredClone(triggerRes.channels) ?? {})).toEqual([
+      ['__proto__', { subscription_count: 1 }],
+    ])
   })
 })
 

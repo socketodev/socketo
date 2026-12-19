@@ -1,5 +1,7 @@
-import type { DurableObjectLocationHint } from '@cloudflare/workers-types'
 import type { Insertable, Selectable, Updateable } from 'kysely'
+
+// DurableObjectLocationHint is the global of worker-configuration.d.ts (wrangler types), the one
+// the DO namespace's get() takes; the package's copy can name newer regions.
 
 export interface Database {
   apps: AppsTable
