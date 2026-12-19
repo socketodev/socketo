@@ -1,46 +1,46 @@
 {
-	"name": "@kaly-dev/react-native",
-	"version": "0.1.0",
-	"description": "React Native client for Kaly: realtime while the app is open, push when it is closed",
-	"keywords": [
-		"apns",
-		"expo",
-		"fcm",
-		"push-notifications",
-		"react-native",
-		"realtime",
-		"websocket"
-	],
-	"homepage": "https://kaly.dev/docs/react-native",
-	"license": "MIT",
-	"files": [
-		"dist",
-		"README.md"
-	],
-	"type": "module",
-	"exports": {
-		"types": "./dist/index.d.ts",
-		"default": "./dist/index.js"
-	},
-	"scripts": {
-		"build": "rolldown src/index.ts --file dist/index.js --platform neutral --external @react-native-async-storage/async-storage --external @react-native-community/netinfo --external expo-notifications --external react-native && tsc --noEmit false --declaration --emitDeclarationOnly --rootDir src --outDir dist",
-		"typecheck": "tsc --noEmit",
-		"prepack": "npm run build"
-	},
-	"devDependencies": {
-		"@react-native-async-storage/async-storage": "^3.1.1",
-		"@react-native-community/netinfo": "^12.0.1",
-		"expo": "^58.1.2",
-		"expo-notifications": "^58.1.11",
-		"react": "^19.3.1",
-		"react-native": "^0.88.2",
-		"rolldown": "^1.3.4",
-		"typescript": "^7.0.2"
-	},
-	"peerDependencies": {
-		"@react-native-async-storage/async-storage": "*",
-		"@react-native-community/netinfo": "*",
-		"expo-notifications": "*",
-		"react-native": "*"
-	}
+  "name": "@kaly-dev/react-native",
+  "version": "0.1.0",
+  "description": "React Native client for Kaly: realtime while the app is open, push when it is closed",
+  "keywords": [
+    "apns",
+    "expo",
+    "fcm",
+    "push-notifications",
+    "react-native",
+    "realtime",
+    "websocket"
+  ],
+  "homepage": "https://kaly.dev/docs/react-native",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "rolldown src/index.ts --file dist/index.js --platform neutral --external @react-native-async-storage/async-storage --external @react-native-community/netinfo --external expo-notifications --external react-native && tsc --noEmit false --declaration --emitDeclarationOnly --rootDir src --outDir dist",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@react-native-async-storage/async-storage": "^3.1.1",
+    "@react-native-community/netinfo": "^12.0.1",
+    "expo": "^58.1.2",
+    "expo-notifications": "^58.1.11",
+    "react": "^19.3.1",
+    "react-native": "^0.88.2",
+    "rolldown": "^1.3.4",
+    "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "@react-native-async-storage/async-storage": "*",
+    "@react-native-community/netinfo": "*",
+    "expo-notifications": "*",
+    "react-native": "*"
+  }
 }
