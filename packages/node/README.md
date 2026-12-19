@@ -78,6 +78,22 @@ const { data, error } = await push.publish([event1, event2])
 
 When you retry, set your own `eventId` on the event, so the app can drop the second copy.
 
+## Channels
+
+`to: { channel: 'news' }` publishes to a channel's subscribers, live only: no `push`.
+
+Your app subscribes to a `private-` or `presence-` channel with an answer from your backend. Add an endpoint that checks your own session, then returns:
+
+```ts
+// private-
+return push.authorizeChannel(socketId, channel)
+// presence-: the member others see
+return push.authorizeChannel(socketId, channel, {
+  user_id: userId,
+  user_info: { name },
+})
+```
+
 ## Topics
 
 ```ts

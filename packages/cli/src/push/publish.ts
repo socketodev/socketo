@@ -2,6 +2,8 @@
 
 import { randomUUID } from 'node:crypto'
 
+import { isValidChannelName } from '@socketo/core'
+
 import { HttpError } from './http.ts'
 import type { Json, JsonObject } from './json.ts'
 import {
@@ -31,7 +33,10 @@ export interface PushContent {
 type PushContentDraft = { -readonly [K in keyof PushContent]: PushContent[K] }
 
 export interface Publication {
-  readonly to: { readonly userId: string } | { readonly topic: string }
+  readonly to:
+    | { readonly userId: string }
+    | { readonly topic: string }
+    | { readonly channel: string }
   readonly event: string
   readonly data: JsonObject
   readonly push?: PushContent
@@ -46,9 +51,23 @@ export interface PublishRequest {
 
 function target(value: Json | undefined, path: Path): Publication['to'] {
   const to = record(value, path)
-  onlyKeys(to, ['userId', 'topic'], path)
-  if ((to.userId === undefined) === (to.topic === undefined)) {
-    throw new HttpError(400, 'Expected exactly one of userId or topic', path)
+  onlyKeys(to, ['userId', 'topic', 'channel'], path)
+  const given = [to.userId, to.topic, to.channel].filter(
+    (key) => key !== undefined,
+  )
+  if (given.length !== 1) {
+    throw new HttpError(
+      400,
+      'Expected exactly one of userId, topic or channel',
+      path,
+    )
+  }
+  if (to.channel !== undefined) {
+    const channel = text(to.channel, [...path, 'channel'])
+    if (!isValidChannelName(channel)) {
+      throw new HttpError(400, 'Invalid channel name', [...path, 'channel'])
+    }
+    return { channel }
   }
   return to.userId === undefined
     ? { topic: text(to.topic, [...path, 'topic'], { pattern: TOPIC }) }
@@ -98,6 +117,9 @@ function publication(
   }
   const data = record(body.data, [...path, 'data'])
   const push = pushContent(body.push, [...path, 'push'])
+  if (push !== undefined && 'channel' in to) {
+    throw new HttpError(400, 'A channel gets no push', [...path, 'push'])
+  }
   const eventId =
     body.eventId === undefined
       ? `evt_${randomUUID().replaceAll('-', '')}`

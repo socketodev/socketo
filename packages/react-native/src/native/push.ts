@@ -18,6 +18,7 @@ import {
 } from 'expo-notifications'
 import { AppState, Platform } from 'react-native'
 
+import type { ChannelAuthorizer } from '../core/channels.ts'
 import type { ClientError, ConnectionState, PushEvent } from '../core/client.ts'
 import { CoreClient } from '../core/client.ts'
 
@@ -52,6 +53,8 @@ export interface PushClientOptions {
   readonly apnsSandbox?: boolean
   // false: push-only, no socket (how-it-works.md → Notifications only).
   readonly realtime?: boolean
+  // Asks your backend to authorize a private or presence channel (subscribe).
+  readonly channelAuthorizer?: ChannelAuthorizer
   readonly onStateChange?: (state: ConnectionState) => void
   readonly onError?: (error: ClientError) => void
 }
@@ -97,6 +100,7 @@ export function createPushClient(options: PushClientOptions) {
     storage: AsyncStorage,
     baseUrl: options.baseUrl,
     realtime: options.realtime,
+    channelAuthorizer: options.channelAuthorizer,
     onStateChange: options.onStateChange,
     onError: options.onError,
   })
@@ -182,6 +186,15 @@ export function createPushClient(options: PushClientOptions) {
 
     off(event: string, handler: Handler) {
       client.off(event, handler)
+    },
+
+    // A channel on the same socket: bind its events, trigger client events, read presence members.
+    subscribe(channel: string) {
+      return client.subscribe(channel)
+    },
+
+    unsubscribe(channel: string) {
+      client.unsubscribe(channel)
     },
 
     // Asks for permission and registers the native push token (APNs on iOS, FCM on Android);

@@ -17,7 +17,11 @@ export type Json =
   | ReadonlyArray<Json>
   | { readonly [key: string]: Json }
 
-export type Target = { readonly userId: string } | { readonly topic: string }
+// A channel reaches its subscribers live only: no push.
+export type Target =
+  | { readonly userId: string }
+  | { readonly topic: string }
+  | { readonly channel: string }
 
 export interface PublishEvent {
   readonly to: Target
@@ -172,11 +176,31 @@ export class PushClient {
     user: { readonly id: string; readonly [key: string]: Json },
   ): Promise<{ auth: string; user_data: string }> {
     const userData = JSON.stringify(user)
-    const signature = await this.#sign(`${socketId}::user::${userData}`)
-    const hex = Array.from(signature, (byte) =>
+    const hex = await this.#signHex(`${socketId}::user::${userData}`)
+    return { auth: `${this.#appId}:${hex}`, user_data: userData }
+  }
+
+  // The answer to a channel authorization (the React Native SDK's channelAuthorizer, pusher-js's
+  // channelAuthorization endpoint), once your own session allows the user on the channel. A
+  // presence channel needs the member: its user id and the info others see.
+  async authorizeChannel(
+    socketId: string,
+    channel: string,
+    member?: { readonly user_id: string; readonly user_info?: Json },
+  ): Promise<{ auth: string; channel_data?: string }> {
+    if (member === undefined) {
+      const hex = await this.#signHex(`${socketId}:${channel}`)
+      return { auth: `${this.#appId}:${hex}` }
+    }
+    const channelData = JSON.stringify(member)
+    const hex = await this.#signHex(`${socketId}:${channel}:${channelData}`)
+    return { auth: `${this.#appId}:${hex}`, channel_data: channelData }
+  }
+
+  async #signHex(text: string) {
+    return Array.from(await this.#sign(text), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('')
-    return { auth: `${this.#appId}:${hex}`, user_data: userData }
   }
 
   // HMAC-SHA256 with the app secret.

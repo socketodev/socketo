@@ -12,6 +12,13 @@ export type {
 } from './core/client.ts'
 export { CoreClient } from './core/client.ts'
 export type {
+  ChannelAuth,
+  ChannelAuthorizer,
+  ChannelEvent,
+  ChannelHandler,
+} from './core/channels.ts'
+export { Channel } from './core/channels.ts'
+export type {
   ActionEvent,
   Category,
   CategoryAction,

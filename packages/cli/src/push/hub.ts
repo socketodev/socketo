@@ -4,7 +4,8 @@
 // captured here instead of sent.
 // shortcut: the push app has its own core namespace, apart from the Pusher side's app (another
 // key and secret by default), so a socket on /app/{key} does not get /v1 publishes, nor a topic's
-// channel; join them if a customer needs pusher-js against the local server.
+// or a channel's; our SDKs' channels, on /v1/apps/{appId}/ws, do. Join them if a customer needs
+// pusher-js against the local server.
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
@@ -82,7 +83,8 @@ export class Hub {
     this.#namespace = new RealtimeNamespace({
       key: app.appId,
       secret: app.secret,
-      enableClientEvents: false,
+      // Locally on: the cloud's apps turn them on in their settings.
+      enableClientEvents: true,
     })
   }
 
@@ -167,11 +169,8 @@ export class Hub {
   }
 
   publish(publication: Publication) {
-    const topic = 'topic' in publication.to ? publication.to.topic : null
-    const userIds =
-      'userId' in publication.to
-        ? [publication.to.userId]
-        : [...(this.#state.topics.get(publication.to.topic) ?? [])]
+    const { to } = publication
+    const topic = 'topic' in to ? to.topic : null
     // On the user's channel, our fields in protocol 7's `data` (start.md → Events).
     const data = JSON.stringify({
       eventId: publication.eventId,
@@ -180,6 +179,19 @@ export class Hub {
       push: publication.push,
       ts: publication.ts,
     })
+    // A channel's subscribers, live only.
+    if ('channel' in to) {
+      this.#namespace.broadcast({
+        channel: to.channel,
+        event: publication.event,
+        data,
+      })
+      return
+    }
+    const userIds =
+      'userId' in to
+        ? [to.userId]
+        : [...(this.#state.topics.get(to.topic) ?? [])]
     const connected = new Set<string>()
     for (const userId of userIds) {
       if (
@@ -187,6 +199,14 @@ export class Hub {
       ) {
         connected.add(userId)
       }
+    }
+    // A topic is also the channel of its name, live only.
+    if (topic !== null) {
+      this.#namespace.broadcast({
+        channel: topic,
+        event: publication.event,
+        data,
+      })
     }
     // Realtime-only events never push.
     const { push } = publication

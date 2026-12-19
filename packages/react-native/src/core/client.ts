@@ -2,6 +2,13 @@
 // token. Uses only the globals React Native and Bun share (WebSocket, fetch, timers); the RN layer
 // feeds app state, network changes and pushes in.
 
+import type { ChannelAuthorizer } from './channels.ts'
+import { Channel, needsAuth } from './channels.ts'
+import type { Json, JsonObject } from './json.ts'
+import { isRecord, parseJson, stringField } from './json.ts'
+
+export type { Json, JsonObject } from './json.ts'
+
 export type Platform = 'android' | 'ios'
 export type ConnectionState =
   | 'idle'
@@ -9,18 +16,6 @@ export type ConnectionState =
   | 'ready'
   | 'waiting'
   | 'stopped'
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | ReadonlyArray<Json>
-  | { readonly [key: string]: Json }
-
-export interface JsonObject {
-  readonly [key: string]: Json
-}
-
 export interface PushContent {
   readonly title: string
   readonly body: string
@@ -65,6 +60,9 @@ export interface ClientOptions {
   // false: a push-only client (how-it-works.md → Notifications only). It never opens a socket, so its user is not an MAU;
   // events come only as pushes. Defaults to true.
   readonly realtime?: boolean
+  // Your backend's answer for a private or presence channel (start.md → Channels); without it,
+  // only public channels can be subscribed.
+  readonly channelAuthorizer?: ChannelAuthorizer
   readonly onStateChange?: (state: ConnectionState) => void
   readonly onError?: (error: ClientError) => void
 }
@@ -109,25 +107,6 @@ function parseStoredDevice(text: string | null): StoredDevice | undefined {
     typeof at === 'number'
     ? { deviceId, token, provider, sandbox, at }
     : undefined
-}
-
-function isRecord(value: Json | undefined): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function stringField(value: JsonObject, key: string) {
-  const field = value[key]
-  return typeof field === 'string' ? field : undefined
-}
-
-function parseJson(text: string): Json | undefined {
-  try {
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- JSON.parse yields JSON values
-    const value: Json = JSON.parse(text)
-    return value
-  } catch {
-    return undefined
-  }
 }
 
 // The token's exp in ms; the client does not verify it, the server does.
@@ -202,6 +181,7 @@ export class CoreClient {
   #pongTimer: ReturnType<typeof setTimeout> | undefined
   #loaded: Promise<void> | undefined
   #device: StoredDevice | undefined
+  readonly #channels = new Map<string, Channel>()
 
   // Connects on its own: create it after login. The socket then follows app state and
   // the network (setAppState, networkChanged); there is no connect or disconnect.
@@ -217,6 +197,33 @@ export class CoreClient {
 
   get connectionId() {
     return this.#connectionId
+  }
+
+  // A channel on the same socket (start.md → Channels), subscribed now if connected and again on
+  // every reconnect. The same name gives the same Channel.
+  subscribe(name: string) {
+    const known = this.#channels.get(name)
+    if (known !== undefined) {
+      return known
+    }
+    const channel = new Channel(name, (message) => this.#send(message))
+    this.#channels.set(name, channel)
+    if (this.#state === 'ready') {
+      void this.#join(channel)
+    }
+    return channel
+  }
+
+  unsubscribe(name: string) {
+    const channel = this.#channels.get(name)
+    if (channel === undefined) {
+      return
+    }
+    this.#channels.delete(name)
+    if (channel.subscribed) {
+      this.#send({ event: 'pusher:unsubscribe', data: { channel: name } })
+    }
+    channel.reset()
   }
 
   // Known once a device is registered; send it to your backend's logout (removeDevice).
@@ -580,6 +587,9 @@ export class CoreClient {
       case 'pusher:signin_success': {
         this.#attempt = 0
         this.#setState('ready')
+        for (const channel of this.#channels.values()) {
+          void this.#join(channel)
+        }
         break
       }
       case 'pusher:pong': {
@@ -588,13 +598,23 @@ export class CoreClient {
       }
       case 'pusher:error': {
         const data = systemData(message)
-        this.#error(
-          typeof data.code === 'number' ? `error_${data.code}` : 'error',
-          stringField(data, 'message') ?? '',
-        )
+        const code = typeof data.code === 'number' ? data.code : undefined
+        const text = stringField(data, 'message') ?? ''
+        this.#error(code === undefined ? 'error' : `error_${code}`, text)
+        const name = stringField(message, 'channel')
+        if (name !== undefined) {
+          this.#channels.get(name)?.fail(code, text)
+        }
         break
       }
       default: {
+        const channel = this.#channels.get(
+          stringField(message, 'channel') ?? '',
+        )
+        if (channel !== undefined) {
+          channel.receive(message)
+          break
+        }
         const event = parseEvent(message)
         if (event !== undefined) {
           this.#dispatch(event)
@@ -661,7 +681,67 @@ export class CoreClient {
     if (this.#socket === socket) {
       this.#socket = undefined
       this.#connectionId = undefined
+      for (const channel of this.#channels.values()) {
+        channel.reset()
+      }
     }
+  }
+
+  #send(message: JsonObject) {
+    if (this.#socket === undefined || this.#state !== 'ready') {
+      return false
+    }
+    this.#socket.send(JSON.stringify(message))
+    return true
+  }
+
+  // Subscribes on the current connection; a private or presence channel asks the authorizer
+  // first, for this connection's socket_id.
+  async #join(channel: Channel) {
+    const socket = this.#socket
+    const socketId = this.#connectionId
+    if (socket === undefined || socketId === undefined) {
+      return
+    }
+    if (!needsAuth(channel.name)) {
+      this.#send({ event: 'pusher:subscribe', data: { channel: channel.name } })
+      return
+    }
+    const authorizer = this.#options.channelAuthorizer
+    if (authorizer === undefined) {
+      channel.fail(
+        undefined,
+        'No channelAuthorizer for a private or presence channel',
+      )
+      return
+    }
+    let auth
+    try {
+      auth = await authorizer(socketId, channel.name)
+    } catch (error) {
+      channel.fail(
+        undefined,
+        error instanceof Error ? error.message : String(error),
+      )
+      return
+    }
+    // Reconnected, or unsubscribed, meanwhile: the answer is for another socket_id.
+    if (
+      socket !== this.#socket ||
+      this.#channels.get(channel.name) !== channel
+    ) {
+      return
+    }
+    this.#send({
+      event: 'pusher:subscribe',
+      data: {
+        channel: channel.name,
+        auth: auth.auth,
+        ...(auth.channel_data === undefined
+          ? null
+          : { channel_data: auth.channel_data }),
+      },
+    })
   }
 
   // Full jitter (start.md → Reconnect).

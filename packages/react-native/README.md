@@ -91,6 +91,33 @@ Do this before you clear your own session. Then send the `deviceId` with your ow
 
 For another user, log out first and then create a new client.
 
+## Channels
+
+Channels share the connection, and are subscribed again after each reconnect:
+
+```ts
+const news = push.subscribe('news')
+news.bind('headline', ({ data }) => show(data))
+
+const room = push.subscribe('presence-room-9')
+room.bind('pusher:member_added', ({ userId }) => refresh(room.members))
+room.bind('client-typing', ({ userId }) => showTyping(userId))
+room.trigger('client-typing', { on: true })
+```
+
+A `private-` or `presence-` channel needs `channelAuthorizer`: it asks your backend, which answers with [`authorizeChannel`](https://socketo.dev/docs/node#channels). `members` maps a presence channel's user ids to their info. `trigger` sends a client event once subscribed, when the app has client events on. A refused channel gets `pusher:error`. `push.unsubscribe(name)` leaves it.
+
+```ts
+channelAuthorizer: async (socketId, channel) => {
+  const response = await fetch('https://example.com/socketo/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: session },
+    body: JSON.stringify({ socketId, channel }),
+  })
+  return response.json()
+},
+```
+
 ## Notifications only
 
 Set `realtime: false` to receive notifications without a live connection. Events without `push` then never arrive, and the user does not count as a monthly active user.
@@ -99,15 +126,16 @@ Notifications now also arrive while the app is open. To show them, set a [notifi
 
 ## Options
 
-| Option          | Value                                                                                                                                          |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appId`         | From the dashboard                                                                                                                             |
-| `tokenProvider` | Returns a user token; called again when one expires                                                                                            |
-| `baseUrl`       | Only for the [local server](https://socketo.dev/docs/local-server)                                                                             |
-| `realtime`      | `false` for notifications only                                                                                                                 |
-| `apnsSandbox`   | Whether iOS tokens are for development; on in development builds                                                                               |
-| `onStateChange` | Called with `idle`, `connecting`, `ready`, `waiting` (before it tries again) or `stopped` (after logout). At `ready`, load what the app missed |
-| `onError`       | Called with `code` and `message`                                                                                                               |
+| Option              | Value                                                                                                                                          |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appId`             | From the dashboard                                                                                                                             |
+| `tokenProvider`     | Returns a user token; called again when one expires                                                                                            |
+| `baseUrl`           | Only for the [local server](https://socketo.dev/docs/local-server)                                                                             |
+| `realtime`          | `false` for notifications only                                                                                                                 |
+| `channelAuthorizer` | `(socketId, channel)`, returns your backend's `authorizeChannel` answer; for [private and presence channels](#channels)                        |
+| `apnsSandbox`       | Whether iOS tokens are for development; on in development builds                                                                               |
+| `onStateChange`     | Called with `idle`, `connecting`, `ready`, `waiting` (before it tries again) or `stopped` (after logout). At `ready`, load what the app missed |
+| `onError`           | Called with `code` and `message`                                                                                                               |
 
 ## Without Expo modules
 
