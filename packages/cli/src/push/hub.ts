@@ -1,40 +1,46 @@
-// Sockets and delivery (start.md): a user with a connected socket gets the event over
-// it and no push on any device; a user without one gets a push on every device, captured here
-// instead of sent.
+// Sockets and delivery (start.md): Pusher's protocol 7 on /v1/apps/{appId}/ws, signed in by our
+// user token. A user with a connected socket gets the event on their user channel and no push on
+// any device; a user without one gets a push on every device, captured here instead of sent.
+// shortcut: the push app has its own core namespace, apart from the Pusher side's app (another
+// key and secret by default), so a socket on /app/{key} does not get /v1 publishes; join them if a
+// customer needs pusher-js against the local server.
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 
+import {
+  RealtimeNamespace,
+  createErrorMessage,
+  createHandshakeMessage,
+  serializeMessage,
+} from '@socketo/core'
 import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
 
 import { verifyUserToken } from './auth.ts'
 import type { App } from './http.ts'
-import { isJsonObject, parseJson } from './json.ts'
 import type { JsonObject } from './json.ts'
 import type { Publication } from './publish.ts'
 import type { Device, State } from './state.ts'
 
 const HEARTBEAT_SECONDS = 15
 const SOCKETS_PER_USER = 5
-const MAX_RECEIPTS = 100
 // GET /local/pushes keeps the latest ones only, so a long session does not grow without end.
 const KEPT_PUSHES = 1000
-const PING = '{"type":"ping"}'
-const PONG = '{"type":"pong"}'
 
+// Protocol 7 close codes (start.md → Close codes).
 const CloseCode = {
-  protocolError: 4000,
-  forbidden: 4003,
-  replaced: 4004,
-  invalidToken: 4100,
+  unknownApp: 4001,
+  unsupportedProtocol: 4007,
+  unauthorized: 4009,
+  replaced: 4010,
 }
 
 interface Client {
   readonly ws: WebSocket
   readonly userId: string
-  readonly connectionId: string
+  readonly socketId: string
 }
 
 // What a push would carry (start.md → What a push contains), with the device it would go to.
@@ -53,29 +59,12 @@ export interface CapturedPush {
   readonly sandbox: boolean
 }
 
-function errorMessage(code: string, message: string) {
-  return JSON.stringify({ type: 'error', code, message })
-}
-
-// A receipts message ({ type, opened: 1–100 non-empty strings }) or undefined.
-function readReceipts(text: string): ReadonlyArray<string> | undefined {
-  try {
-    const message = parseJson(text)
-    if (!isJsonObject(message)) {
-      return undefined
-    }
-    const { type, opened, ...rest } = message
-    const valid =
-      type === 'receipts' &&
-      Object.keys(rest).length === 0 &&
-      Array.isArray(opened) &&
-      opened.length >= 1 &&
-      opened.length <= MAX_RECEIPTS &&
-      opened.every((id) => typeof id === 'string' && id.length > 0)
-    return valid ? opened.map(String) : undefined
-  } catch {
-    return undefined
-  }
+// Pusher's socket_id format: two integers joined by a dot.
+function newSocketId() {
+  const [a, b] = randomUUID()
+    .split('-')
+    .map((part) => parseInt(part, 16))
+  return `${a}.${b}`
 }
 
 export class Hub {
@@ -83,15 +72,21 @@ export class Hub {
   readonly #state: State
   readonly #wss = new WebSocketServer({ noServer: true })
   readonly #clients = new Set<Client>()
+  readonly #namespace: RealtimeNamespace
   readonly pushes: Array<CapturedPush> = []
 
   constructor(app: App, state: State) {
     this.#app = app
     this.#state = state
+    this.#namespace = new RealtimeNamespace({
+      key: app.appId,
+      secret: app.secret,
+      enableClientEvents: false,
+    })
   }
 
-  // GET /v1/apps/{appId}/ws?token= (start.md → Connect). A refusal is an accepted socket that gets an
-  // error message and a close code, as on the real server (browsers cannot read a failed upgrade).
+  // GET /v1/apps/{appId}/ws?protocol=7&token= (start.md → Connect). A refusal is an accepted socket
+  // that gets a pusher:error and a close code, as on the real server.
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const match = /^\/v1\/apps\/([^/]+)\/ws$/.exec(url.pathname)
@@ -100,26 +95,28 @@ export class Hub {
       return
     }
     this.#wss.handleUpgrade(req, socket, head, (ws) => {
-      const token = url.searchParams.get('token')
-      if (token === null || token === '') {
+      const protocol = url.searchParams.get('protocol')
+      if (protocol !== null && protocol !== '7') {
         this.#refuse(
           ws,
-          CloseCode.protocolError,
-          'bad_request',
-          'token is required',
+          CloseCode.unsupportedProtocol,
+          'Unsupported protocol version',
         )
         return
       }
       if (decodeURIComponent(match[1] ?? '') !== this.#app.appId) {
-        this.#refuse(ws, CloseCode.forbidden, 'forbidden', 'Unknown app')
+        this.#refuse(ws, CloseCode.unknownApp, 'Unknown app')
         return
       }
-      const verified = verifyUserToken(token, this.#app.appId, this.#app.secret)
+      const verified = verifyUserToken(
+        url.searchParams.get('token') ?? '',
+        this.#app.appId,
+        this.#app.secret,
+      )
       if (!verified.ok) {
         this.#refuse(
           ws,
-          CloseCode.invalidToken,
-          'invalid_token',
+          CloseCode.unauthorized,
           `Token rejected: ${verified.reason}`,
         )
         return
@@ -128,9 +125,9 @@ export class Hub {
     })
   }
 
-  #refuse(ws: WebSocket, closeCode: number, code: string, message: string) {
-    ws.send(errorMessage(code, message))
-    ws.close(closeCode, message)
+  #refuse(ws: WebSocket, code: number, message: string) {
+    ws.send(serializeMessage(createErrorMessage(code, message)))
+    ws.close(code, message)
   }
 
   #accept(ws: WebSocket, userId: string) {
@@ -140,44 +137,32 @@ export class Hub {
       0,
       Math.max(0, own.length + 1 - SOCKETS_PER_USER),
     )) {
-      this.#clients.delete(client)
-      client.ws.send(
-        errorMessage(
-          'replaced',
-          'A newer connection of this user took its place',
-        ),
-      )
       client.ws.close(CloseCode.replaced, 'Replaced by a newer connection')
     }
-    const client: Client = { ws, userId, connectionId: `conn_${randomUUID()}` }
+    const client: Client = { ws, userId, socketId: newSocketId() }
     this.#clients.add(client)
-    ws.on('message', (raw) => this.#onMessage(client, String(raw)))
-    ws.on('close', () => this.#clients.delete(client))
-    ws.send(
-      JSON.stringify({
-        type: 'ready',
-        connectionId: client.connectionId,
-        heartbeat: HEARTBEAT_SECONDS,
-      }),
+    this.#namespace.connect({
+      id: client.socketId,
+      send: (message) => {
+        if (ws.readyState === ws.OPEN) ws.send(message)
+      },
+      close: (code, reason) => ws.close(code, reason),
+    })
+    ws.on('message', (raw) =>
+      this.#namespace.receive(client.socketId, String(raw)),
     )
+    ws.on('close', () => {
+      this.#clients.delete(client)
+      this.#namespace.disconnect(client.socketId)
+    })
+    ws.send(
+      serializeMessage(
+        createHandshakeMessage(client.socketId, HEARTBEAT_SECONDS),
+      ),
+    )
+    this.#namespace.signInVerified(client.socketId, userId)
     // eslint-disable-next-line no-console -- the local server's log is its terminal
-    console.log(`connect ${userId} ${client.connectionId}`)
-  }
-
-  #onMessage(client: Client, text: string) {
-    if (text === PING) {
-      client.ws.send(PONG)
-      return
-    }
-    const opened = readReceipts(text)
-    if (opened === undefined) {
-      client.ws.send(
-        errorMessage('bad_message', 'Unknown or malformed message'),
-      )
-      return
-    }
-    // eslint-disable-next-line no-console -- the local server's log is its terminal
-    console.log(`opened ${opened.join(' ')} by ${client.userId}`)
+    console.log(`connect ${userId} ${client.socketId}`)
   }
 
   publish(publication: Publication) {
@@ -186,9 +171,8 @@ export class Hub {
       'userId' in publication.to
         ? [publication.to.userId]
         : [...(this.#state.topics.get(publication.to.topic) ?? [])]
-    const message = JSON.stringify({
-      type: 'event',
-      event: publication.event,
+    // On the user's channel, our fields in protocol 7's `data` (start.md → Events).
+    const data = JSON.stringify({
       eventId: publication.eventId,
       topic,
       data: publication.data,
@@ -196,10 +180,11 @@ export class Hub {
       ts: publication.ts,
     })
     const connected = new Set<string>()
-    for (const client of this.#clients) {
-      if (userIds.includes(client.userId)) {
-        client.ws.send(message)
-        connected.add(client.userId)
+    for (const userId of userIds) {
+      if (
+        this.#namespace.sendToUser(userId, publication.event, data).sent > 0
+      ) {
+        connected.add(userId)
       }
     }
     // Realtime-only events never push.

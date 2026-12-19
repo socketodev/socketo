@@ -57,6 +57,14 @@ app.get('/push-token', requireLogin, async (req, res) => {
 
 It is valid for an hour. Pass `{ expiresIn }` in seconds for another time, up to 24 hours.
 
+A web app on `pusher-js` signs its user in with Pusher's user authentication instead. Answer its endpoint with `authenticateUser`:
+
+```ts
+app.post('/pusher/user-auth', requireLogin, async (req, res) => {
+  res.json(await push.authenticateUser(req.body.socket_id, { id: req.user.id }))
+})
+```
+
 ## Publish
 
 `to` is a user or a topic: `{ userId: 'u_123' }` or `{ topic: 'streamer:42' }`. Leave out `push` for events that only matter while the app is open. An event is at most 4 KB: for long content, send an id and let the app load the rest. All fields are in the [HTTP API](https://socketo.dev/docs/http-api#publish-an-event).

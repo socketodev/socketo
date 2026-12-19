@@ -162,6 +162,25 @@ export class PushClient {
     const claims = { sub: userId, app: this.#appId, iat, exp: iat + expiresIn }
     const header = JSON.stringify({ alg: 'HS256', typ: 'JWT' })
     const body = `${encodeJson(header)}.${encodeJson(JSON.stringify(claims))}`
+    return ok(`${body}.${base64Url(await this.#sign(body))}`)
+  }
+
+  // The answer to a Pusher client's user sign-in (pusher-js's userAuthentication endpoint), for
+  // the user your own session has logged in: { auth, user_data }, returned as the endpoint's JSON.
+  async authenticateUser(
+    socketId: string,
+    user: { readonly id: string; readonly [key: string]: Json },
+  ): Promise<{ auth: string; user_data: string }> {
+    const userData = JSON.stringify(user)
+    const signature = await this.#sign(`${socketId}::user::${userData}`)
+    const hex = Array.from(signature, (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('')
+    return { auth: `${this.#appId}:${hex}`, user_data: userData }
+  }
+
+  // HMAC-SHA256 with the app secret.
+  async #sign(text: string) {
     this.#key ??= crypto.subtle.importKey(
       'raw',
       encoder.encode(this.#appSecret),
@@ -169,12 +188,9 @@ export class PushClient {
       false,
       ['sign'],
     )
-    const signature = await crypto.subtle.sign(
-      'HMAC',
-      await this.#key,
-      encoder.encode(body),
+    return new Uint8Array(
+      await crypto.subtle.sign('HMAC', await this.#key, encoder.encode(text)),
     )
-    return ok(`${body}.${base64Url(new Uint8Array(signature))}`)
   }
 
   // One event → { eventId }; an array of 1–100 → { eventIds } in the same order (http-api.md → Publish an event).

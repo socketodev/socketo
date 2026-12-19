@@ -1,5 +1,6 @@
-// Platform-free client core (start.md). Uses only the globals React Native and Bun share
-// (WebSocket, fetch, timers); the RN layer feeds app state, network changes and pushes in.
+// Platform-free client core (start.md): Pusher's protocol 7 on our socket, signed in by our user
+// token. Uses only the globals React Native and Bun share (WebSocket, fetch, timers); the RN layer
+// feeds app state, network changes and pushes in.
 
 export type Platform = 'android' | 'ios'
 export type ConnectionState =
@@ -62,7 +63,7 @@ export interface ClientOptions {
   readonly storage: Storage
   readonly baseUrl?: string
   // false: a push-only client (how-it-works.md → Notifications only). It never opens a socket, so its user is not an MAU;
-  // events come only as pushes, and receipts go over HTTP. Defaults to true.
+  // events come only as pushes. Defaults to true.
   readonly realtime?: boolean
   readonly onStateChange?: (state: ConnectionState) => void
   readonly onError?: (error: ClientError) => void
@@ -71,7 +72,12 @@ export interface ClientOptions {
 type Handler = (event: PushEvent) => void
 
 const DEFAULT_BASE_URL = 'https://api.socketo.dev'
-const PING = '{"type":"ping"}'
+// Byte for byte: the server answers this text without waking (start.md → Connect).
+const PING = '{"event":"pusher:ping","data":{}}'
+// The user's channel, where our events arrive (start.md → Events).
+const USER_CHANNEL_PREFIX = '#server-to-user-'
+// Protocol 7 close codes the client acts on (start.md → Close codes).
+const CLOSE_UNAUTHORIZED = 4009
 const PONG_TIMEOUT_MS = 10_000
 const MAX_BACKOFF_SECONDS = 30
 const DEDUPE_MS = 24 * 60 * 60 * 1000
@@ -146,23 +152,34 @@ function parsePush(value: Json | undefined): PushContent | undefined {
   return category === undefined ? { title, body } : { title, body, category }
 }
 
-// A server `event` message (start.md → Events), or undefined for anything else.
+// An event on the user's channel (start.md → Events): protocol 7's `data` is JSON text holding
+// eventId, topic, data and push. Undefined for anything else.
 function parseEvent(message: JsonObject): PushEvent | undefined {
   const event = stringField(message, 'event')
-  const eventId = stringField(message, 'eventId')
-  const topic = message.topic === null ? null : stringField(message, 'topic')
-  const { data } = message
+  const channel = stringField(message, 'channel')
+  const body = parseJson(stringField(message, 'data') ?? '')
   if (
     event === undefined ||
-    eventId === undefined ||
-    topic === undefined ||
-    !isRecord(data)
+    channel?.startsWith(USER_CHANNEL_PREFIX) !== true ||
+    !isRecord(body)
   ) {
     return undefined
   }
-  const push = parsePush(message.push)
+  const eventId = stringField(body, 'eventId')
+  const topic = body.topic === null ? null : stringField(body, 'topic')
+  const { data } = body
+  if (eventId === undefined || topic === undefined || !isRecord(data)) {
+    return undefined
+  }
+  const push = parsePush(body.push)
   const base = { event, eventId, topic, data }
   return push === undefined ? base : { ...base, push }
+}
+
+// The object in a system message's `data` (protocol 7 sends it as JSON text).
+function systemData(message: JsonObject): JsonObject {
+  const data = parseJson(stringField(message, 'data') ?? '')
+  return isRecord(data) ? data : {}
 }
 
 export class CoreClient {
@@ -180,7 +197,6 @@ export class CoreClient {
   #foreground = true
   #online = true
   #attempt = 0
-  #retryAfterMs = 0
   #timers = new Set<ReturnType<typeof setTimeout>>()
   #pingTimer: ReturnType<typeof setInterval> | undefined
   #pongTimer: ReturnType<typeof setTimeout> | undefined
@@ -274,11 +290,6 @@ export class CoreClient {
       return
     }
     this.#opened.add(eventId)
-    const message = JSON.stringify({ type: 'receipts', opened: [eventId] })
-    if (this.#state === 'ready' && this.#socket !== undefined) {
-      this.#socket.send(message)
-      return
-    }
     this.#httpError(
       'POST /receipts',
       await this.#http(
@@ -538,7 +549,7 @@ export class CoreClient {
     if (!this.#wanted() || this.#socket !== undefined) {
       return
     }
-    const url = `${this.#baseUrl.replace(/^http/, 'ws')}/v1/apps/${this.#options.appId}/ws?token=${encodeURIComponent(token)}`
+    const url = `${this.#baseUrl.replace(/^http/, 'ws')}/v1/apps/${this.#options.appId}/ws?protocol=7&token=${encodeURIComponent(token)}`
     const socket = new WebSocket(url)
     this.#socket = socket
     socket.addEventListener('message', (message) =>
@@ -554,39 +565,40 @@ export class CoreClient {
     if (!isRecord(message) || socket !== this.#socket) {
       return
     }
-    switch (stringField(message, 'type')) {
-      case 'ready': {
+    switch (stringField(message, 'event')) {
+      case 'pusher:connection_established': {
+        const data = systemData(message)
+        this.#connectionId = stringField(data, 'socket_id')
+        const timeout = data.activity_timeout
+        this.#startPing(
+          socket,
+          (typeof timeout === 'number' ? timeout : 15) * 1000,
+        )
+        break
+      }
+      // Our token signed the socket in at connect: events can arrive from now on.
+      case 'pusher:signin_success': {
         this.#attempt = 0
-        this.#retryAfterMs = 0
-        this.#connectionId = stringField(message, 'connectionId')
-        const heartbeat =
-          typeof message.heartbeat === 'number' ? message.heartbeat : 15
-        this.#startPing(socket, heartbeat * 1000)
         this.#setState('ready')
         break
       }
-      case 'pong': {
+      case 'pusher:pong': {
         clearTimeout(this.#pongTimer)
         break
       }
-      case 'event': {
-        const event = parseEvent(message)
-        if (event !== undefined) {
-          this.#dispatch(event)
-        }
-        break
-      }
-      case 'error': {
-        const retryAfter = message.retryAfter
-        this.#retryAfterMs =
-          typeof retryAfter === 'number' ? retryAfter * 1000 : 0
+      case 'pusher:error': {
+        const data = systemData(message)
         this.#error(
-          stringField(message, 'code') ?? 'error',
-          stringField(message, 'message') ?? '',
+          typeof data.code === 'number' ? `error_${data.code}` : 'error',
+          stringField(data, 'message') ?? '',
         )
         break
       }
       default: {
+        const event = parseEvent(message)
+        if (event !== undefined) {
+          this.#dispatch(event)
+        }
         break
       }
     }
@@ -611,6 +623,17 @@ export class CoreClient {
       return
     }
     this.#drop(socket)
+    // The token was refused: one immediate retry with a new one; a second refusal backs off.
+    if (code === CLOSE_UNAUTHORIZED && this.#wanted()) {
+      this.#token = undefined
+      if (this.#attempt === 0) {
+        this.#attempt = 1
+        void this.#connect(true)
+      } else {
+        this.#backoff()
+      }
+      return
+    }
     if (code >= 4000 && code < 4100) {
       this.#setState('stopped')
       this.#error(
@@ -623,14 +646,11 @@ export class CoreClient {
       this.#setState('idle')
       return
     }
-    if (code >= 4100 && code < 4200 && this.#attempt === 0) {
-      // One immediate retry with a new token; a second refusal backs off.
-      this.#attempt = 1
+    // Reconnect at once, with a new token: the backend decides whether the user may come back.
+    if (code >= 4200 && code < 4300) {
+      this.#attempt = 0
       void this.#connect(true)
       return
-    }
-    if (code >= 4100 && code < 4200) {
-      this.#token = undefined
     }
     this.#backoff()
   }
@@ -644,7 +664,7 @@ export class CoreClient {
     }
   }
 
-  // Full jitter (start.md → Reconnect), at least the server's retryAfter.
+  // Full jitter (start.md → Reconnect).
   #backoff() {
     if (!this.#wanted()) {
       this.#setState('idle')
@@ -654,14 +674,11 @@ export class CoreClient {
       Math.random() * Math.min(MAX_BACKOFF_SECONDS, 2 ** this.#attempt) * 1000
     this.#attempt += 1
     this.#setState('waiting')
-    const timer = setTimeout(
-      () => {
-        this.#timers.delete(timer)
-        this.#setState('connecting')
-        this.#connectIfWanted()
-      },
-      Math.max(jitter, this.#retryAfterMs),
-    )
+    const timer = setTimeout(() => {
+      this.#timers.delete(timer)
+      this.#setState('connecting')
+      this.#connectIfWanted()
+    }, jitter)
     this.#timers.add(timer)
   }
 
