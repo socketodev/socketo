@@ -7,6 +7,7 @@ import {
   type WebhookEndpointConfig,
   type WebhookEvent,
 } from '@socketo/core'
+
 import type { BatchEvent, Event } from '../api/schemas/apps'
 import type { App } from '../database/types'
 import {
@@ -96,7 +97,7 @@ export class WebSocketHandler {
       ws.close(1002, 'Invalid connection state')
       return
     }
-    if (typeof message !== 'string') return
+    if (message instanceof ArrayBuffer) return
     this.getNamespace().receive(socketId, message)
   }
 
@@ -125,15 +126,15 @@ export class WebSocketHandler {
     return this.getNamespace().queryChannelUsers(channel)
   }
 
-  public async terminateUserConnections(userId: string) {
-    await this.getNamespace().terminateUserConnections(userId)
+  public terminateUserConnections(userId: string) {
+    this.getNamespace().terminateUserConnections(userId)
   }
 
-  public async sendToUser(
+  public sendToUser(
     userId: string,
     event: string,
     data: JsonValue,
-  ): Promise<{ sent: number }> {
+  ): { sent: number } {
     return this.getNamespace().sendToUser(userId, event, data)
   }
 

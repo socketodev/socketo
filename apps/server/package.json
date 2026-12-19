@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "preview": "vite build && vite preview",
     "deploy": "vite build && wrangler deploy",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types --env-file .dev.vars.example"
   },
   "dependencies": {
     "@socketo/core": "workspace:*",

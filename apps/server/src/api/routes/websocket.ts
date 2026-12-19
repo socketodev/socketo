@@ -1,6 +1,10 @@
 import { createErrorMessage, serializeMessage } from '@socketo/core'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
+
+import { getAppConfig } from '@/app-config'
+import { CONFIG_HEADER } from '@/durable-objects/server'
+import { serverStub } from '@/durable-objects/server-stub'
 import type { HonoContext } from '@/types'
 
 const app = new Hono<HonoContext>()
@@ -29,27 +33,15 @@ app.get('/:key', async (c) => {
     return rejectWs(4007, 'Unsupported protocol version')
   }
 
-  const key = c.req.param('key') || ''
-  const dbStub = c.env.DatabaseDO.get(c.env.DatabaseDO.idFromName('default'))
-  const appData = await dbStub.getAppByIdOrKey(key)
-
-  if (!appData) {
+  const config = await getAppConfig(c.env, c.req.param('key') || '')
+  if (!config) {
     return rejectWs(4001, 'Application does not exist')
   }
 
-  const serverStub = c.env.ServerDO.get(
-    c.env.ServerDO.idFromName(appData.key),
-    {
-      locationHint: appData.location_hint ?? undefined,
-    },
-  )
-
-  return serverStub.fetch(c.req.raw, {
-    headers: {
-      ...Object.fromEntries(c.req.raw.headers),
-      'X-APP-KEY': appData.key,
-    },
-  })
+  // The DO takes the app's config from the request, not from the DatabaseDO.
+  const headers = new Headers(c.req.raw.headers)
+  headers.set(CONFIG_HEADER, JSON.stringify(config))
+  return serverStub(c.env, config).fetch(new Request(c.req.raw, { headers }))
 })
 
 export { app as webSocketRouter }

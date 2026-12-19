@@ -4,11 +4,11 @@ Pusher-compatible, serverless WebSockets for developers. Built on Cloudflare Dur
 
 ## Monorepo Overview
 
-| Package / App | Path | Description |
-|---|---|---|
-| **`@socketo/server`** | [`apps/server/`](./apps/server/) | Self-hosted Cloudflare Worker server backed by `ServerDO` and `DatabaseDO` (SQLite) |
-| **`@socketo/cli`** | [`packages/cli/`](./packages/cli/) | Local standalone Pusher server + CLI tool for development (`npx @socketo/cli start`) |
-| **`@socketo/core`** | [`packages/core/`](./packages/core/) | Shared Pusher Channels Protocol v7 state machine and authentication core (Node.js, Bun, Cloudflare Workers) |
+| Package / App         | Path                                 | Description                                                                                                 |
+| --------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| **`@socketo/server`** | [`apps/server/`](./apps/server/)     | Self-hosted Cloudflare Worker server backed by `ServerDO` and `DatabaseDO` (SQLite)                         |
+| **`@socketo/cli`**    | [`packages/cli/`](./packages/cli/)   | Local standalone Pusher server + CLI tool for development (`npx @socketo/cli start`)                        |
+| **`@socketo/core`**   | [`packages/core/`](./packages/core/) | Shared Pusher Channels Protocol v7 state machine and authentication core (Node.js, Bun, Cloudflare Workers) |
 
 ## Table of Contents
 
@@ -70,14 +70,14 @@ Confirm the endpoint returns `{ "success": true, "result": {} }`. Run this migra
 
 Fill in the row with your key/secret pair:
 
-| Column | Value | Description |
-|---|---|---|
-| `id` | Your app ID | Unique application identifier |
-| `key` | Your app key | Public API key |
-| `secret` | Your app secret | Private HMAC secret |
-| `max_connections` | `10000` | Max concurrent WebSocket connections (`-1` for unlimited) |
-| `enable_client_events` | `1` | Enable client-to-client events (`1` = enabled, `0` = disabled) |
-| `location_hint` | Optional | Initial DO data center placement (full list: [Supported locations](https://developers.cloudflare.com/durable-objects/reference/data-location/#supported-locations-1)) |
+| Column                 | Value           | Description                                                                                                                                                           |
+| ---------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | Your app ID     | Unique application identifier                                                                                                                                         |
+| `key`                  | Your app key    | Public API key                                                                                                                                                        |
+| `secret`               | Your app secret | Private HMAC secret                                                                                                                                                   |
+| `max_connections`      | `10000`         | Max concurrent WebSocket connections (`-1` for unlimited)                                                                                                             |
+| `enable_client_events` | `1`             | Enable client-to-client events (`1` = enabled, `0` = disabled)                                                                                                        |
+| `location_hint`        | Optional        | Initial DO data center placement (full list: [Supported locations](https://developers.cloudflare.com/durable-objects/reference/data-location/#supported-locations-1)) |
 
 > **Note:** `location_hint` controls the initial geographic placement of the `ServerDO` Durable Object instance. If omitted, Cloudflare automatically selects the optimal data center based on the origin of the initial `get()` request.
 
@@ -88,24 +88,26 @@ To receive real-time webhook notifications for channel lifecycle and client even
 1. In Cloudflare Dashboard > **Durable Objects** > `DatabaseDO` > **Data Studio** (`default`).
 2. Select the `webhook_endpoints` table > **Add Row**.
 
-| Column | Value | Description |
-|---|---|---|
-| `id` | Unique ID | e.g. `wh_1` or a UUID |
-| `app_id` | App ID | Foreign key matching `apps.id` |
-| `url` | Webhook URL | Destination URL (e.g. `https://api.example.com/pusher/webhook`) |
-| `events` | JSON Array | Events to subscribe to: `["channel_occupied", "channel_vacated", "member_added", "member_removed", "client_event"]` |
-| `is_enabled` | `1` | `1` = active, `0` = disabled |
+| Column       | Value       | Description                                                                                                         |
+| ------------ | ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `id`         | Unique ID   | e.g. `wh_1` or a UUID                                                                                               |
+| `app_id`     | App ID      | Foreign key matching `apps.id`                                                                                      |
+| `url`        | Webhook URL | Destination URL (e.g. `https://api.example.com/pusher/webhook`)                                                     |
+| `events`     | JSON Array  | Events to subscribe to: `["channel_occupied", "channel_vacated", "member_added", "member_removed", "client_event"]` |
+| `is_enabled` | `1`         | `1` = active, `0` = disabled                                                                                        |
 
-> **Note:** Run `POST /migrate` again after deploying this version so the `webhook_endpoints` table is created. `ServerDO` loads webhook config once at startup — changes via Data Studio require a `ServerDO` restart/hibernate to take effect (same as app config caching).
+> **Note:** Run `POST /migrate` again after deploying this version so the `webhook_endpoints` table is created. Changes to apps and webhooks via Data Studio take effect within 90 seconds (see Known Limitations).
 
 #### Webhook Request Format
 
 Dispatched as HTTP `POST` with standard Pusher headers:
+
 - `Content-Type: application/json`
 - `X-Pusher-Key: <app_key>`
 - `X-Pusher-Signature: <hmac_sha256_hex(body, app_secret)>`
 
 Payload format:
+
 ```json
 {
   "time_ms": 1710000000000,
@@ -119,6 +121,7 @@ Payload format:
 ```
 
 Verify signatures using the official Pusher SDK:
+
 ```javascript
 const webhook = pusher.webhook({ headers: req.headers, rawBody })
 if (webhook.isValid()) {
@@ -127,6 +130,7 @@ if (webhook.isValid()) {
 ```
 
 For local development with `@socketo/cli`:
+
 ```bash
 npx @socketo/cli start -w http://localhost:3000/api/webhooks --webhook-events channel_occupied,channel_vacated
 ```
@@ -142,9 +146,9 @@ npx @socketo/cli start -w http://localhost:3000/api/webhooks --webhook-events ch
 
 Two Durable Objects power the server:
 
-| DO | Purpose |
-|---|---|
-| `ServerDO` | WebSocket lifecycle, channel subscriptions, message broadcasting |
+| DO           | Purpose                                                           |
+| ------------ | ----------------------------------------------------------------- |
+| `ServerDO`   | WebSocket lifecycle, channel subscriptions, message broadcasting  |
 | `DatabaseDO` | App registration and auth (key/secret pairs, persisted in SQLite) |
 
 Each app is identified by a unique key/secret pair. The server verifies HMAC-signed requests for server-to-client broadcasts.
@@ -153,18 +157,18 @@ Each app is identified by a unique key/secret pair. The server verifies HMAC-sig
 
 All endpoints under `/apps/:key/*` require Pusher REST API authentication (HMAC-SHA256 signature). When using official Pusher server SDKs, authentication is handled automatically.
 
-| Method | Path | Auth Required | Description |
-|--------|------|---------------|-------------|
-| `POST` | `/migrate` | `Bearer <ADMIN_API_TOKEN>` | Apply `DatabaseDO` schema migrations |
-| `GET` | `/app/:key` | None | WebSocket upgrade (requires `Upgrade: websocket` and `?protocol=7`) |
-| `GET` | `/apps/:key/sockets` | Pusher REST Auth | Active socket count |
-| `GET` | `/apps/:key/channels` | Pusher REST Auth | Occupied channel list with optional `info` attributes and `filter_by_prefix` (e.g. `?filter_by_prefix=presence-&info=user_count`) |
-| `GET` | `/apps/:key/channels/:channel_name` | Pusher REST Auth | Single channel info (`occupied`, with optional `user_count` or `subscription_count`) |
-| `GET` | `/apps/:key/channels/:channel_name/users` | Pusher REST Auth | List of user IDs subscribed to a presence channel |
-| `POST` | `/apps/:key/events` | Pusher REST Auth | Trigger a single event |
-| `POST` | `/apps/:key/batch_events` | Pusher REST Auth | Trigger multiple events |
-| `POST` | `/apps/:key/users/:user_id/terminate_connections` | Pusher REST Auth | Terminate all connections for a specific user |
-| `POST` | `/apps/:key/users/:user_id/events` | Pusher REST Auth | Deliver event directly to an authenticated user connection (`pusher.user.bind`) |
+| Method | Path                                              | Auth Required              | Description                                                                                                                       |
+| ------ | ------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/migrate`                                        | `Bearer <ADMIN_API_TOKEN>` | Apply `DatabaseDO` schema migrations                                                                                              |
+| `GET`  | `/app/:key`                                       | None                       | WebSocket upgrade (requires `Upgrade: websocket` and `?protocol=7`)                                                               |
+| `GET`  | `/apps/:key/sockets`                              | Pusher REST Auth           | Active socket count                                                                                                               |
+| `GET`  | `/apps/:key/channels`                             | Pusher REST Auth           | Occupied channel list with optional `info` attributes and `filter_by_prefix` (e.g. `?filter_by_prefix=presence-&info=user_count`) |
+| `GET`  | `/apps/:key/channels/:channel_name`               | Pusher REST Auth           | Single channel info (`occupied`, with optional `user_count` or `subscription_count`)                                              |
+| `GET`  | `/apps/:key/channels/:channel_name/users`         | Pusher REST Auth           | List of user IDs subscribed to a presence channel                                                                                 |
+| `POST` | `/apps/:key/events`                               | Pusher REST Auth           | Trigger a single event                                                                                                            |
+| `POST` | `/apps/:key/batch_events`                         | Pusher REST Auth           | Trigger multiple events                                                                                                           |
+| `POST` | `/apps/:key/users/:user_id/terminate_connections` | Pusher REST Auth           | Terminate all connections for a specific user                                                                                     |
+| `POST` | `/apps/:key/users/:user_id/events`                | Pusher REST Auth           | Deliver event directly to an authenticated user connection (`pusher.user.bind`)                                                   |
 
 ### REST API Authentication
 
@@ -178,10 +182,10 @@ Requests to `/apps/:key/*` must include Pusher Channels REST authentication para
 
 ## Channel Types
 
-| Type | Prefix | Auth Required | Description |
-|---|---|---|---|
-| Public | _(none)_ | No | Anyone can subscribe |
-| Private | `private-` | Yes (HMAC signature) | Server-authorised subscriptions |
+| Type     | Prefix      | Auth Required        | Description                                           |
+| -------- | ----------- | -------------------- | ----------------------------------------------------- |
+| Public   | _(none)_    | No                   | Anyone can subscribe                                  |
+| Private  | `private-`  | Yes (HMAC signature) | Server-authorised subscriptions                       |
 | Presence | `presence-` | Yes (HMAC signature) | Private channels with user identity and member events |
 
 ### Private Channels
@@ -217,37 +221,39 @@ Member lifecycle events are broadcast automatically:
 ### Client (Pusher JS SDK)
 
 ```javascript
-import Pusher from "pusher-js"
+import Pusher from 'pusher-js'
 
-const pusher = new Pusher("APP_KEY", {
-  wsHost: "your-worker.workers.dev",
+const pusher = new Pusher('APP_KEY', {
+  wsHost: 'your-worker.workers.dev',
   wssPort: 443,
   forceTLS: true,
-  enabledTransports: ["ws"],
-  cluster: "socketo",
+  enabledTransports: ['ws'],
+  cluster: 'socketo',
   // Required for private/presence channels (hosted on your backend):
   channelAuthorization: {
-    endpoint: "/api/pusher/auth",
+    endpoint: '/api/pusher/auth',
     headers: {
-      Authorization: "Bearer <USER_SESSION_TOKEN>",
+      Authorization: 'Bearer <USER_SESSION_TOKEN>',
     },
   },
   // Optional: required if using pusher.signin() for user authentication:
   userAuthentication: {
-    endpoint: "/api/pusher/user-auth",
+    endpoint: '/api/pusher/user-auth',
   },
-});
+})
 
 // Public channel
-const publicChannel = pusher.subscribe("my-channel").bind("my-event", (message) => {
-  console.log(message);
-});
+const publicChannel = pusher
+  .subscribe('my-channel')
+  .bind('my-event', (message) => {
+    console.log(message)
+  })
 
 // Private channel (triggers channelAuthorization request to your backend)
-const privateChannel = pusher.subscribe("private-chat");
+const privateChannel = pusher.subscribe('private-chat')
 
 // Presence channel (triggers channelAuthorization request to your backend)
-const presenceChannel = pusher.subscribe("presence-chat");
+const presenceChannel = pusher.subscribe('presence-chat')
 ```
 
 ### Client events
@@ -256,14 +262,14 @@ Client events allow clients to broadcast directly to other subscribers without g
 
 ```js
 // Trigger a client event once subscription is established
-privateChannel.bind("pusher:subscription_succeeded", () => {
-  privateChannel.trigger("client-typing", { user: "Alice", typing: true });
-});
+privateChannel.bind('pusher:subscription_succeeded', () => {
+  privateChannel.trigger('client-typing', { user: 'Alice', typing: true })
+})
 
 // Listen for client events from other subscribers
-privateChannel.bind("client-typing", (data) => {
-  console.log(data);
-});
+privateChannel.bind('client-typing', (data) => {
+  console.log(data)
+})
 ```
 
 ### Server-to-client broadcast
@@ -271,20 +277,20 @@ privateChannel.bind("client-typing", (data) => {
 Trigger events from your backend via Pusher:
 
 ```javascript
-import Pusher from "pusher"
+import Pusher from 'pusher'
 
 const pusher = new Pusher({
-  appId: "APP_ID",
-  key: "APP_KEY",
-  secret: "APP_SECRET",
-  host: "your-worker.workers.dev",
+  appId: 'APP_ID',
+  key: 'APP_KEY',
+  secret: 'APP_SECRET',
+  host: 'your-worker.workers.dev',
   useTLS: true,
-});
+})
 
 // Trigger an event named 'my-event' on a channel called 'my-channel'
-await pusher.trigger("my-channel", "my-event", {
-  message: "Hello from server",
-});
+await pusher.trigger('my-channel', 'my-event', {
+  message: 'Hello from server',
+})
 ```
 
 ## Development
@@ -296,18 +302,22 @@ bun install
 ### Setup
 
 1. Configure local environment variables:
+
    ```bash
    cp apps/server/.dev.vars.example apps/server/.dev.vars
    ```
+
    Set `ADMIN_API_TOKEN` in `apps/server/.dev.vars` for local migration authorization.
 
 2. Start the server locally:
+
    ```bash
    bun run dev                          # starts local development server
    bun run --filter=@socketo/server dev # server only
    ```
 
 3. Run database migrations:
+
    ```bash
    curl -X POST \
      -H "Authorization: Bearer <ADMIN_API_TOKEN>" \
@@ -329,7 +339,7 @@ After deployment, configure `ADMIN_API_TOKEN` and run the production migration s
 
 ## Known Limitations
 
-- **In-memory config caching:** `ServerDO` loads and caches the app config (key/secret, `enable_client_events`, `max_connections`, etc.) and webhook endpoints in memory during constructor initialization via `blockConcurrencyWhile`. If you update an app's configuration or `webhook_endpoints` via Data Studio / Local Explorer while the `ServerDO` instance is still active (i.e., hasn't been evicted or hibernated), the running instance will continue using the **old cached values** until it restarts. To force a refresh, you must trigger a `ServerDO` restart (e.g., by deploying a new version or causing the Durable Object to hibernate and wake up).
+- **Config caching:** The Worker caches each app's config (key/secret, `enable_client_events`, `max_connections`, etc.) and webhook endpoints for 60 seconds in Workers KV (`CONFIG_CACHE`, created by `wrangler deploy`; its edge copy up to 30 seconds more), and passes them to the app's `ServerDO` with every connection and REST call. A change via Data Studio / Local Explorer (a rotated secret, a disabled app, a new webhook) takes effect within 90 seconds. After a secret rotation the old secret may still be accepted for that long; sockets already connected stay connected.
 
 - **Unconstrained event size:** Server-side event payloads are not capped to 10 KB by default in the self-hosted edition, allowing larger custom payloads. Large WebSocket messages may still hit Cloudflare platform frame limits.
 

@@ -6,7 +6,9 @@ import {
 } from '@socketo/core'
 import { Hono } from 'hono'
 import { validator } from 'hono/validator'
+
 import type { HonoContext } from '@/types'
+
 import { appMiddleware } from '../middlewares/app-middleware'
 import { authMiddleware } from '../middlewares/auth-middleware'
 import { batchEventSchema, eventSchema } from '../schemas/apps'
@@ -16,13 +18,13 @@ const app = new Hono<HonoContext>()
 app.use('/:key/*', appMiddleware, authMiddleware)
 
 app.get('/:key/sockets', async (c) => {
-  const { stub } = c.get('app')
-  const sockets = await stub.getSocketCount()
+  const { stub, config } = c.get('app')
+  const sockets = await stub.getSocketCount(config)
   return c.json({ sockets }, 200)
 })
 
 app.get('/:key/channels', async (c) => {
-  const { stub } = c.get('app')
+  const { stub, config } = c.get('app')
   const filterByPrefix = c.req.query('filter_by_prefix')
   const info = c.req.query('info')
 
@@ -42,12 +44,12 @@ app.get('/:key/channels', async (c) => {
     )
   }
 
-  const result = await stub.queryChannels({ filterByPrefix, info })
+  const result = await stub.queryChannels(config, { filterByPrefix, info })
   return c.json(result, 200)
 })
 
 app.get('/:key/channels/:channel_name', async (c) => {
-  const { stub } = c.get('app')
+  const { stub, config } = c.get('app')
   const channelName = c.req.param('channel_name')
   const info = c.req.query('info')
 
@@ -78,7 +80,7 @@ app.get('/:key/channels/:channel_name', async (c) => {
     )
   }
 
-  const result = await stub.queryChannel(channelName, { info })
+  const result = await stub.queryChannel(config, channelName, { info })
   if (!result) {
     return c.json({ occupied: false }, 200)
   }
@@ -87,10 +89,10 @@ app.get('/:key/channels/:channel_name', async (c) => {
 })
 
 app.get('/:key/channels/:channel_name/users', async (c) => {
-  const { stub } = c.get('app')
+  const { stub, config } = c.get('app')
   const channelName = c.req.param('channel_name')
 
-  const users = await stub.queryChannelUsers(channelName)
+  const users = await stub.queryChannelUsers(config, channelName)
   if (users === null) {
     return c.json(
       { error: 'users endpoint is only available for presence channels' },
@@ -102,15 +104,15 @@ app.get('/:key/channels/:channel_name/users', async (c) => {
 })
 
 app.post('/:key/users/:user_id/terminate_connections', async (c) => {
-  const { stub } = c.get('app')
+  const { stub, config } = c.get('app')
   const userId = c.req.param('user_id')
 
-  await stub.terminateUserConnections(userId)
+  await stub.terminateUserConnections(config, userId)
   return c.json({}, 200)
 })
 
 app.post('/:key/users/:user_id/events', async (c) => {
-  const { stub } = c.get('app')
+  const { stub, config } = c.get('app')
   const userId = c.req.param('user_id')
   // SAFETY: c.req.json() parses JSON into JsonValue or null on failure.
   const rawBody = (await c.req.json().catch(() => null)) as
@@ -123,7 +125,7 @@ app.post('/:key/users/:user_id/events', async (c) => {
   const eventName = rawBody.name
   // SAFETY: rawBody conforms to JsonRecord and data defaults to empty object.
   const eventData = (rawBody.data ?? {}) as never
-  await stub.sendToUser(userId, eventName, eventData)
+  await stub.sendToUser(config, userId, eventName, eventData)
   return c.json({}, 200)
 })
 
@@ -137,14 +139,14 @@ app.post(
     return parsed.data
   }),
   async (c) => {
-    const { stub } = c.get('app')
+    const { stub, config } = c.get('app')
     const payload = c.req.valid('json')
     const invalidAttr = invalidInfoAttribute(payload.info)
     if (invalidAttr) {
       return c.json({ error: `Invalid info attribute: ${invalidAttr}` }, 400)
     }
 
-    const result = await stub.trigger(payload)
+    const result = await stub.trigger(config, payload)
     if (result.channels) {
       return c.json({ channels: result.channels }, 200)
     }
@@ -163,7 +165,7 @@ app.post(
     return parsed.data
   }),
   async (c) => {
-    const { stub } = c.get('app')
+    const { stub, config } = c.get('app')
     const payload = c.req.valid('json')
     for (const item of payload.batch) {
       const invalidAttr = invalidInfoAttribute(item.info)
@@ -172,7 +174,7 @@ app.post(
       }
     }
 
-    const result = await stub.triggerBatch(payload)
+    const result = await stub.triggerBatch(config, payload)
     return c.json(result, 200)
   },
 )

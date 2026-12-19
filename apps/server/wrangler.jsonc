@@ -8,24 +8,26 @@
     "bindings": [
       {
         "name": "DatabaseDO",
-        "class_name": "DatabaseDO"
+        "class_name": "DatabaseDO",
       },
       {
         "name": "ServerDO",
-        "class_name": "ServerDO"
-      }
-    ]
+        "class_name": "ServerDO",
+      },
+    ],
   },
+  // App configs cached in front of DatabaseDO (src/app-config.ts); wrangler deploy creates it.
+  "kv_namespaces": [{ "binding": "CONFIG_CACHE" }],
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["DatabaseDO", "ServerDO"]
-    }
+      "new_sqlite_classes": ["DatabaseDO", "ServerDO"],
+    },
   ],
   "observability": {
     "logs": {
       "enabled": true,
-      "invocation_logs": true
-    }
-  }
+      "invocation_logs": true,
+    },
+  },
 }

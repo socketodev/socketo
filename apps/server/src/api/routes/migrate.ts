@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bearerAuth } from 'hono/bearer-auth'
 import { HTTPException } from 'hono/http-exception'
+
 import type { HonoContext } from '@/types'
 
 const app = new Hono<HonoContext>()

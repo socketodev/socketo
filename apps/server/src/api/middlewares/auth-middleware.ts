@@ -1,7 +1,9 @@
 import { verifyRestAuth } from '@socketo/core'
 import { createMiddleware } from 'hono/factory'
 import { HTTPException } from 'hono/http-exception'
+
 import type { HonoContext } from '@/types'
+
 import { querySchema } from '../schemas/apps'
 
 export const authMiddleware = createMiddleware<HonoContext>(async (c, next) => {
