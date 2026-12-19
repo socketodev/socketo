@@ -27,7 +27,7 @@ import type { Publication } from './publish.ts'
 import type { Device, State } from './state.ts'
 
 const HEARTBEAT_SECONDS = 15
-const SOCKETS_PER_USER = 20
+const SOCKETS_PER_USER = 10
 // GET /local/pushes keeps the latest ones only, so a long session does not grow without end.
 const KEPT_PUSHES = 1000
 
