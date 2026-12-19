@@ -1,3 +1,5 @@
+import { exports } from 'cloudflare:workers'
+
 import type { AppConfig } from '@/database/types'
 
 // Apps and their webhooks, so a REST call or a connection does not go through the single
@@ -19,7 +21,9 @@ export async function getAppConfig(
   })
   if (cached) return cached
 
-  const database = env.DatabaseDO.get(env.DatabaseDO.idFromName('default'))
+  const database = exports.DatabaseDO.get(
+    exports.DatabaseDO.idFromName('default'),
+  )
   const config = await database.getAppConfig(identifier)
   if (config) {
     await env.CONFIG_CACHE.put(key, JSON.stringify(config), {

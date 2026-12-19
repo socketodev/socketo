@@ -41,7 +41,7 @@ app.get('/:key', async (c) => {
   // The DO takes the app's config from the request, not from the DatabaseDO.
   const headers = new Headers(c.req.raw.headers)
   headers.set(CONFIG_HEADER, JSON.stringify(config))
-  return serverStub(c.env, config).fetch(new Request(c.req.raw, { headers }))
+  return serverStub(config).fetch(new Request(c.req.raw, { headers }))
 })
 
 export { app as webSocketRouter }

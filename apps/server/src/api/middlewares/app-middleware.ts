@@ -16,7 +16,7 @@ export const appMiddleware = createMiddleware<HonoContext>(async (c, next) => {
     key: config.app.key,
     secret: config.app.secret,
     config,
-    stub: serverStub(c.env, config),
+    stub: serverStub(config),
   })
   return next()
 })

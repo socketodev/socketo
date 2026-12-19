@@ -27,11 +27,11 @@ Deploy `@socketo/server` directly from your local terminal to Cloudflare Workers
 
 ### 1. Prerequisites
 
-Install dependencies and authenticate Wrangler with your Cloudflare account:
+Install dependencies and sign in to your Cloudflare account with `cf`, the Cloudflare CLI:
 
 ```bash
 bun install
-bunx wrangler login
+bunx cf auth login
 ```
 
 ### 2. Set Production Secrets
@@ -39,7 +39,7 @@ bunx wrangler login
 Configure the `ADMIN_API_TOKEN` secret in Cloudflare for migration authorization:
 
 ```bash
-cd apps/server && bunx wrangler secret put ADMIN_API_TOKEN
+cd apps/server && bunx cf workers secrets update ADMIN_API_TOKEN
 ```
 
 ### 3. Deploy to Cloudflare
@@ -325,7 +325,7 @@ bun install
    ```
 
 4. Add your app record via [Local Explorer](https://developers.cloudflare.com/workers/development-testing/local-explorer/):
-   - Go to [http://localhost:8787/cdn-cgi/explorer](http://localhost:8787/cdn-cgi/explorer/do/DatabaseDO/default?table=apps)
+   - Go to [http://localhost:8787/cdn-cgi/local/explorer](http://localhost:8787/cdn-cgi/local/explorer/do/DatabaseDO/default?table=apps)
    - Click **Add Row**
    - Fill and save.
 
@@ -339,7 +339,7 @@ After deployment, configure `ADMIN_API_TOKEN` and run the production migration s
 
 ## Known Limitations
 
-- **Config caching:** The Worker caches each app's config (key/secret, `enable_client_events`, `max_connections`, etc.) and webhook endpoints for 60 seconds in Workers KV (`CONFIG_CACHE`, created by `wrangler deploy`; its edge copy up to 30 seconds more), and passes them to the app's `ServerDO` with every connection and REST call. A change via Data Studio / Local Explorer (a rotated secret, a disabled app, a new webhook) takes effect within 90 seconds. After a secret rotation the old secret may still be accepted for that long; sockets already connected stay connected.
+- **Config caching:** The Worker caches each app's config (key/secret, `enable_client_events`, `max_connections`, etc.) and webhook endpoints for 60 seconds in Workers KV (`CONFIG_CACHE`, created by `cf deploy`; its edge copy up to 30 seconds more), and passes them to the app's `ServerDO` with every connection and REST call. A change via Data Studio / Local Explorer (a rotated secret, a disabled app, a new webhook) takes effect within 90 seconds. After a secret rotation the old secret may still be accepted for that long; sockets already connected stay connected.
 
 - **Unconstrained event size:** Server-side event payloads are not capped to 10 KB by default in the self-hosted edition, allowing larger custom payloads. Large WebSocket messages may still hit Cloudflare platform frame limits.
 

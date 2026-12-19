@@ -1,4 +1,6 @@
 {
+  // .cloudflare/types: the env and runtime types, from `bun run cf-typegen` (cloudflare.config.ts).
+  "include": ["src", "cloudflare.config.ts", ".cloudflare/types"],
   "compilerOptions": {
     "target": "ESNext",
     "module": "ESNext",

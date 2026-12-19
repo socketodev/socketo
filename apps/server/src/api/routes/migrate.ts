@@ -1,3 +1,4 @@
+import { exports } from 'cloudflare:workers'
 import { Hono } from 'hono'
 import { bearerAuth } from 'hono/bearer-auth'
 import { HTTPException } from 'hono/http-exception'
@@ -21,7 +22,9 @@ app.post(
   },
   async (c) => {
     try {
-      const stub = c.env.DatabaseDO.get(c.env.DatabaseDO.idFromName('default'))
+      const stub = exports.DatabaseDO.get(
+        exports.DatabaseDO.idFromName('default'),
+      )
       await stub.migrate()
     } catch (error) {
       throw new HTTPException(500, {
