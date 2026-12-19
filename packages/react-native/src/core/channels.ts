@@ -30,6 +30,23 @@ export type ChannelAuthorizer = (
   channel: string,
 ) => Promise<ChannelAuth>
 
+export function parseChannelAuth(value: unknown): ChannelAuth | undefined {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('auth' in value) ||
+    typeof value.auth !== 'string'
+  ) {
+    return undefined
+  }
+  if (!('channel_data' in value) || value.channel_data === undefined) {
+    return { auth: value.auth }
+  }
+  return typeof value.channel_data === 'string'
+    ? { auth: value.auth, channel_data: value.channel_data }
+    : undefined
+}
+
 export function needsAuth(name: string) {
   return name.startsWith('private-') || name.startsWith('presence-')
 }
@@ -51,7 +68,11 @@ export class Channel {
   readonly name: string
   // Presence channels: the members by user id, with their user info.
   readonly members = new Map<string, Json>()
+  // Presence channels: this user's id, from the authorization's channel_data.
+  me: string | undefined
   #subscribed = false
+  // A subscribe sent on the current connection, confirmed or not: unsubscribe must undo it.
+  #requested = false
   readonly #handlers = new Map<string, Set<ChannelHandler>>()
   readonly #send: (message: JsonObject) => boolean
 
@@ -62,6 +83,16 @@ export class Channel {
 
   get subscribed() {
     return this.#subscribed
+  }
+
+  get requested() {
+    return this.#requested
+  }
+
+  // From CoreClient: it sent this channel's subscribe.
+  sent(me?: string) {
+    this.#requested = true
+    this.me = me
   }
 
   // `*` gets every event. System events: pusher:subscription_succeeded, pusher:member_added,
@@ -136,11 +167,16 @@ export class Channel {
         return
       }
     }
+    // Protocol events this client does not use (Pusher's subscription_count, for one).
+    if (event.startsWith('pusher_internal:')) {
+      return
+    }
     const userId = stringField(message, 'user_id')
     this.#emit({
       event,
       channel: this.name,
-      ...unwrap(data),
+      // A client event's data is the sender's own, never our envelope.
+      ...(event.startsWith('client-') ? { data } : unwrap(data)),
       ...(userId === undefined ? null : { userId }),
     })
   }
@@ -148,6 +184,7 @@ export class Channel {
   // From CoreClient: the connection closed; it subscribes again on the next one.
   reset() {
     this.#subscribed = false
+    this.#requested = false
     this.members.clear()
   }
 

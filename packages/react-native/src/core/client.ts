@@ -3,7 +3,7 @@
 // feeds app state, network changes and pushes in.
 
 import type { ChannelAuthorizer } from './channels.ts'
-import { Channel, needsAuth } from './channels.ts'
+import { Channel, needsAuth, parseChannelAuth } from './channels.ts'
 import type { Json, JsonObject } from './json.ts'
 import { isRecord, parseJson, stringField } from './json.ts'
 
@@ -208,6 +208,10 @@ export class CoreClient {
     }
     const channel = new Channel(name, (message) => this.#send(message))
     this.#channels.set(name, channel)
+    if (this.#options.realtime === false) {
+      channel.fail(undefined, 'No channels with realtime: false')
+      return channel
+    }
     if (this.#state === 'ready') {
       void this.#join(channel)
     }
@@ -220,7 +224,8 @@ export class CoreClient {
       return
     }
     this.#channels.delete(name)
-    if (channel.subscribed) {
+    // Also while the server's answer is on its way: it subscribes first, then unsubscribes.
+    if (channel.requested) {
       this.#send({ event: 'pusher:unsubscribe', data: { channel: name } })
     }
     channel.reset()
@@ -704,7 +709,14 @@ export class CoreClient {
       return
     }
     if (!needsAuth(channel.name)) {
-      this.#send({ event: 'pusher:subscribe', data: { channel: channel.name } })
+      if (
+        this.#send({
+          event: 'pusher:subscribe',
+          data: { channel: channel.name },
+        })
+      ) {
+        channel.sent()
+      }
       return
     }
     const authorizer = this.#options.channelAuthorizer
@@ -732,16 +744,28 @@ export class CoreClient {
     ) {
       return
     }
-    this.#send({
+    // Your backend's answer, checked at run time: an error body would only get a refusal.
+    const checked = parseChannelAuth(auth)
+    const signature = checked?.auth
+    const channelData = checked?.channel_data
+    if (signature === undefined) {
+      channel.fail(undefined, 'channelAuthorizer returned no auth')
+      return
+    }
+    const member = parseJson(channelData ?? '')
+    const sent = this.#send({
       event: 'pusher:subscribe',
       data: {
         channel: channel.name,
-        auth: auth.auth,
-        ...(auth.channel_data === undefined
-          ? null
-          : { channel_data: auth.channel_data }),
+        auth: signature,
+        ...(channelData === undefined ? null : { channel_data: channelData }),
       },
     })
+    if (sent) {
+      channel.sent(
+        isRecord(member) ? stringField(member, 'user_id') : undefined,
+      )
+    }
   }
 
   // Full jitter (start.md → Reconnect).

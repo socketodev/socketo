@@ -105,7 +105,7 @@ room.bind('client-typing', ({ userId }) => showTyping(userId))
 room.trigger('client-typing', { on: true })
 ```
 
-A `private-` or `presence-` channel needs `channelAuthorizer`: it asks your backend, which answers with [`authorizeChannel`](https://socketo.dev/docs/node#channels). `members` maps a presence channel's user ids to their info. `trigger` sends a client event once subscribed, when the app has client events on. A refused channel gets `pusher:error`. `push.unsubscribe(name)` leaves it.
+A `private-` or `presence-` channel needs `channelAuthorizer`: it asks your backend, which answers with [`authorizeChannel`](https://socketo.dev/docs/node#channels). `members` maps a presence channel's user ids to their info, and `me` is this user's id. `trigger` sends a client event once subscribed, when the app has client events on. A refused channel gets `pusher:error`. `push.unsubscribe(name)` leaves it.
 
 ```ts
 channelAuthorizer: async (socketId, channel) => {
