@@ -1,6 +1,7 @@
 {
   "name": "@kaly-dev/node",
   "version": "0.1.0",
+  "private": true,
   "description": "Server SDK for Kaly: user tokens, publish, topic subscriptions, FCM and APNs credentials",
   "keywords": [
     "apns",

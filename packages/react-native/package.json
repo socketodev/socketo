@@ -1,6 +1,7 @@
 {
   "name": "@kaly-dev/react-native",
   "version": "0.1.0",
+  "private": true,
   "description": "React Native client for Kaly: realtime while the app is open, push when it is closed",
   "keywords": [
     "apns",
