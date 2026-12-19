@@ -585,10 +585,19 @@ export class RealtimeNamespace {
       return
     }
 
+    const userInfo = isRecord(parsedUser.user_info) ? parsedUser.user_info : {}
+    if (
+      this.exceedsSessionBudget(session, (snapshot) => {
+        snapshot.userId = userId
+        snapshot.userInfo = userInfo
+      })
+    ) {
+      this.sendError(connection, 4009, 'Connection state limit reached')
+      return
+    }
+
     session.userId = userId
-    session.userInfo = isRecord(parsedUser.user_info)
-      ? parsedUser.user_info
-      : {}
+    session.userInfo = userInfo
     this.updatePresenceMemberInfo(session)
 
     this.send(connection, {
@@ -699,6 +708,20 @@ export class RealtimeNamespace {
       return
     }
 
+    if (
+      this.exceedsSessionBudget(session, (snapshot) => {
+        snapshot.channels.push(channel)
+      })
+    ) {
+      this.sendError(
+        connection,
+        4300,
+        'Connection state limit reached',
+        channel,
+      )
+      return
+    }
+
     this.addChannelSubscription(session.id, channel)
     this.sendSubscriptionSucceeded(connection, channel)
     if (this.channels.get(channel)?.size === 1) {
@@ -789,6 +812,28 @@ export class RealtimeNamespace {
       (this.presenceUsers.get(channel)?.size ?? 0) >= MAX_PRESENCE_MEMBERS
     ) {
       this.sendError(connection, 4300, 'Presence member limit reached', channel)
+      return
+    }
+
+    if (
+      this.exceedsSessionBudget(session, (snapshot) => {
+        snapshot.channels.push(channel)
+        snapshot.presenceUserId = {
+          ...snapshot.presenceUserId,
+          [channel]: member.userId,
+        }
+        snapshot.presenceUserInfo = {
+          ...snapshot.presenceUserInfo,
+          [channel]: member.userInfo,
+        }
+      })
+    ) {
+      this.sendError(
+        connection,
+        4300,
+        'Connection state limit reached',
+        channel,
+      )
       return
     }
 
@@ -971,6 +1016,19 @@ export class RealtimeNamespace {
 
   private isLastPresenceSocket(channel: string, userId: string) {
     return this.presenceUsers.get(channel)?.get(userId)?.socketIds.size === 1
+  }
+
+  // Refusing the change keeps the socket open: closing it would make the client reconnect and send
+  // the same subscriptions again, a loop.
+  private exceedsSessionBudget(
+    session: Session,
+    change: (snapshot: SessionSnapshot) => void,
+  ) {
+    const max = this.policy.maxSessionBytes
+    const snapshot = this.getSession(session.id)
+    if (max === undefined || !snapshot) return false
+    change(snapshot)
+    return new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > max
   }
 
   private updatePresenceMemberInfo(session: Session) {

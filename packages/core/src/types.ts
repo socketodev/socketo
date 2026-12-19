@@ -9,6 +9,10 @@ export type AppPolicy = {
   key: string
   secret: string
   enableClientEvents: boolean
+  // The largest a connection's state (its SessionSnapshot as JSON) may grow, for a server that keeps
+  // it per socket in limited room (a Durable Object attachment). A subscribe or signin that would
+  // pass it is refused with a pusher:error; none when unset.
+  maxSessionBytes?: number
 }
 
 export type RealtimeConnection = {

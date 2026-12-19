@@ -5,7 +5,7 @@ import {
 } from '@socketo/core'
 import { type AttachmentData, isAttachmentData } from '@/types'
 
-const MAX_ATTACHMENT_BYTES = 16_384
+export const MAX_ATTACHMENT_BYTES = 16_384
 
 type WebSocketUpgrade = {
   server: WebSocket

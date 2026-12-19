@@ -10,7 +10,10 @@ import {
 } from '@socketo/core'
 import type { BatchEvent, Event } from '../api/schemas/apps'
 import type { App } from '../database/types'
-import type { ConnectionManager } from '../managers/connection-manager'
+import {
+  type ConnectionManager,
+  MAX_ATTACHMENT_BYTES,
+} from '../managers/connection-manager'
 import { isAttachmentData } from '../types'
 export class WebSocketHandler {
   private namespace: RealtimeNamespace | undefined
@@ -118,7 +121,8 @@ export class WebSocketHandler {
     if (!snapshot || !this.connections.syncSession(ws, snapshot)) {
       this.connections.remove(ws)
       void namespace.disconnect(connection.id)
-      ws.close(4200, 'Connection state too large')
+      // 4100–4199: the client reconnects after a backoff; 4200 would reconnect at once, a loop.
+      ws.close(4100, 'Connection state too large')
     }
   }
 
@@ -139,7 +143,8 @@ export class WebSocketHandler {
     if (!snapshot || !this.connections.syncSession(ws, snapshot, attachment)) {
       this.connections.remove(ws)
       await namespace.disconnect(id)
-      ws.close(4200, 'Connection state too large')
+      // 4100–4199: the client reconnects after a backoff; 4200 would reconnect at once, a loop.
+      ws.close(4100, 'Connection state too large')
     }
   }
 
@@ -227,6 +232,8 @@ export class WebSocketHandler {
       key: config.key,
       secret: config.secret,
       enableClientEvents: config.enable_client_events,
+      // The attachment adds its own key names to the snapshot: a margin below its limit.
+      maxSessionBytes: MAX_ATTACHMENT_BYTES - 512,
     }
   }
 }
