@@ -43,9 +43,13 @@
   },
   "overrides": [
     {
-      // The SDKs have no dependencies, so no schema library: they parse the wire's JSON by hand,
-      // with typeof, at the boundary.
-      "files": ["packages/node/**", "packages/react-native/**"],
+      // The SDKs and the CLI's push API have no schema library: they parse the wire's JSON by
+      // hand, with typeof, at the boundary.
+      "files": [
+        "packages/node/**",
+        "packages/react-native/**",
+        "packages/cli/src/push/**"
+      ],
       "rules": {
         "anti-slop/no-runtime-typeof": "off",
         "anti-slop/no-unknown-parameters": "off"

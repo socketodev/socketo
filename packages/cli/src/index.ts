@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import type { JsonValue } from '@socketo/core'
 import { isStringValue, signRestRequest } from '@socketo/core'
 
+import type { PushApp } from './push/server.ts'
 import { startInteractiveRepl } from './repl.js'
 import { SocketoServer } from './worker.js'
 
@@ -49,7 +50,7 @@ interface PresenceDataPayload {
 
 function showHelp() {
   console.log(`
-Socketo - Local Pusher-compatible WebSocket server
+Socketo - Local server: the Pusher protocol and Socketo's push API
 
 Usage:
   socketo [command] [options]
@@ -68,9 +69,9 @@ Commands:
 Options:
   -p, --port <port>                 Port number (default: ${DEFAULT_PORT})
   -H, --host <host>                 Host address to bind (default: ${DEFAULT_HOST})
-  -i, --app-id <id>                 Pusher App ID (default: matches app-key)
+  -i, --app-id <id>                 App ID (Pusher default: matches app-key; push: app_local)
   -k, --app-key <key>               Pusher App Key (default: ${DEFAULT_APP_KEY})
-  -s, --app-secret <secret>         Pusher App Secret for auth validation
+  -s, --app-secret <secret>         App Secret (Pusher default: app-key; push: sk_local_dev)
   -w, --webhook <url>               Outbound webhook target URL
   --webhook-events <events>         Comma-separated webhook event types
   -v, --verbose                     Log detailed event payloads and socket activity
@@ -132,10 +133,12 @@ async function cmdStart(
   appSecret: string,
   enableClientEvents: boolean,
   verbose: boolean,
+  push: PushApp,
   webhookUrl?: string,
   webhookEvents?: string[],
 ) {
   const server = new SocketoServer({
+    push,
     port,
     host,
     appId,
@@ -599,6 +602,15 @@ const appId = isStringValue(parsed.values['app-id'])
 const appSecret = isStringValue(parsed.values['app-secret'])
   ? parsed.values['app-secret']
   : process.env.SOCKETO_APP_SECRET || appKey
+// The push API's app: the same id and secret when given, else its own documented defaults.
+const pushApp: PushApp = {
+  appId: isStringValue(parsed.values['app-id'])
+    ? parsed.values['app-id']
+    : process.env.SOCKETO_APP_ID || 'app_local',
+  secret: isStringValue(parsed.values['app-secret'])
+    ? parsed.values['app-secret']
+    : process.env.SOCKETO_APP_SECRET || 'sk_local_dev',
+}
 const webhookUrl = isStringValue(parsed.values.webhook)
   ? parsed.values.webhook
   : isStringValue(parsed.values['webhook-url'])
@@ -655,6 +667,7 @@ switch (command) {
       appSecret,
       enableClientEvents,
       verbose,
+      pushApp,
       webhookUrl,
       webhookEvents,
     )

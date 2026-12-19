@@ -1,11 +1,12 @@
 {
   "name": "@socketo/cli",
   "version": "0.0.9",
-  "description": "Local Pusher-compatible WebSocket server for development",
+  "description": "Local Socketo server for development: the Pusher protocol and Socketo's push API on one port, pushes printed instead of sent",
   "keywords": [
     "channels",
     "dev",
     "local",
+    "push-notifications",
     "pusher",
     "websocket"
   ],
@@ -31,6 +32,7 @@
   "scripts": {
     "build": "rolldown -c",
     "start": "bun run dist/index.js start",
+    "typecheck": "tsc --noEmit",
     "prepublishOnly": "bun run build"
   },
   "dependencies": {

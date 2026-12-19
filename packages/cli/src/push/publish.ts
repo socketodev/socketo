@@ -1,0 +1,124 @@
+// Publish bodies (http-api.md → Publish an event), checked like the Worker's schema: unknown keys are errors.
+
+import { randomUUID } from 'node:crypto'
+
+import { HttpError } from './http.ts'
+import type { Json, JsonObject } from './json.ts'
+import { NAME, TOPIC, USER_ID, onlyKeys, record, text } from './validate.ts'
+
+const MAX_EVENT_BYTES = 4096
+const MAX_BATCH_EVENTS = 100
+
+type Path = ReadonlyArray<string | number>
+
+export interface PushContent {
+  readonly title: string
+  readonly body: string
+  readonly category?: string
+}
+
+export interface Publication {
+  readonly to: { readonly userId: string } | { readonly topic: string }
+  readonly event: string
+  readonly data: JsonObject
+  readonly push?: PushContent
+  readonly eventId: string
+  readonly ts: number
+}
+
+export interface PublishRequest {
+  readonly batch: boolean
+  readonly publications: ReadonlyArray<Publication>
+}
+
+function target(value: Json | undefined, path: Path): Publication['to'] {
+  const to = record(value, path)
+  onlyKeys(to, ['userId', 'topic'], path)
+  if ((to.userId === undefined) === (to.topic === undefined)) {
+    throw new HttpError(400, 'Expected exactly one of userId or topic', path)
+  }
+  return to.userId === undefined
+    ? { topic: text(to.topic, [...path, 'topic'], { pattern: TOPIC }) }
+    : { userId: text(to.userId, [...path, 'userId'], USER_ID) }
+}
+
+function pushContent(
+  value: Json | undefined,
+  path: Path,
+): PushContent | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  const push = record(value, path)
+  onlyKeys(push, ['title', 'body', 'category'], path)
+  const title = text(push.title, [...path, 'title'])
+  const body = text(push.body, [...path, 'body'])
+  return push.category === undefined
+    ? { title, body }
+    : {
+        title,
+        body,
+        category: text(push.category, [...path, 'category'], { pattern: NAME }),
+      }
+}
+
+// shortcut: stops at the first mistake, where the Worker lists all of them; enough for local work.
+function publication(
+  value: Json | undefined,
+  path: Path,
+  ts: number,
+): Publication {
+  const body = record(value, path)
+  onlyKeys(body, ['to', 'event', 'data', 'push', 'eventId'], path)
+  const to = target(body.to, [...path, 'to'])
+  const event = text(body.event, [...path, 'event'], { pattern: NAME })
+  if (event.startsWith('socketo:')) {
+    throw new HttpError(400, 'The socketo: prefix is reserved', [
+      ...path,
+      'event',
+    ])
+  }
+  const data = record(body.data, [...path, 'data'])
+  const push = pushContent(body.push, [...path, 'push'])
+  const eventId =
+    body.eventId === undefined
+      ? `evt_${randomUUID().replaceAll('-', '')}`
+      : text(body.eventId, [...path, 'eventId'], { min: 1, max: 64 })
+  // The FCM payload limit, per event in a batch too.
+  if (Buffer.byteLength(JSON.stringify(value)) > MAX_EVENT_BYTES) {
+    throw new HttpError(
+      400,
+      `Event is over ${MAX_EVENT_BYTES} bytes as JSON`,
+      path,
+    )
+  }
+  return push === undefined
+    ? { to, event, data, eventId, ts }
+    : { to, event, data, push, eventId, ts }
+}
+
+// One event, or { events: [...] }: a batch is checked whole before anything is delivered.
+export function readPublish(value: Json | undefined): PublishRequest {
+  const ts = Date.now()
+  const body = record(value)
+  if (!('events' in body)) {
+    return { batch: false, publications: [publication(body, [], ts)] }
+  }
+  onlyKeys(body, ['events'], [])
+  const { events } = body
+  if (
+    !Array.isArray(events) ||
+    events.length < 1 ||
+    events.length > MAX_BATCH_EVENTS
+  ) {
+    throw new HttpError(400, `Expected 1–${MAX_BATCH_EVENTS} events`, [
+      'events',
+    ])
+  }
+  return {
+    batch: true,
+    publications: events.map((event, index) =>
+      publication(event, ['events', index], ts),
+    ),
+  }
+}

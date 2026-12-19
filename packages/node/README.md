@@ -22,7 +22,7 @@ const { data, error } = await push.publish({
 })
 ```
 
-Keep the app secret on your server. For the [local server](https://socketo.dev/docs/local-server), add `baseUrl: 'http://localhost:4400'`.
+Keep the app secret on your server. For the [local server](https://socketo.dev/docs/local-server), add `baseUrl: 'http://localhost:8787'`.
 
 ## Errors
 

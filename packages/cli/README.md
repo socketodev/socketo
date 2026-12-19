@@ -12,6 +12,10 @@ npx @socketo/cli start -v -p 8787 -H 0.0.0.0
 
 Server listens at `ws://localhost:8787` (zero config).
 
+## Push API
+
+The same server, on the same port, also runs Socketo's push API: the HTTP API under `/v1/apps/app_local` and the WebSocket at `/v1/apps/app_local/ws`, with the secret `sk_local_dev` (`--app-id` and `--app-secret` change both protocols' values). Notifications are printed and kept in memory, never sent; `GET /local/pushes?eventId=` returns them. How to use it from an app: [Local server](https://socketo.dev/docs/local-server).
+
 ## Usage
 
 ```

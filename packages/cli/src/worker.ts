@@ -20,6 +20,8 @@ import {
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 
+import { createPushServer, type PushApp } from './push/server.ts'
+
 const BATCH_LIMIT = 10
 
 type WsSocket = import('ws').WebSocket
@@ -39,6 +41,8 @@ export interface ServerOptions {
   webhookUrl?: string
   webhookEvents?: string[]
   webhooks?: WebhookEndpointConfig[]
+  // The app of Socketo's push API, served on the same port.
+  push?: PushApp
 }
 
 type HonoEnv = {
@@ -120,6 +124,7 @@ export class SocketoServer {
   public readonly webhookUrl?: string
   public readonly webhooks: WebhookEndpointConfig[] = []
   public verbose: boolean
+  public readonly push: PushApp
   public logger: Logger
   private readonly namespace: RealtimeNamespace
   private readonly timers = new Map<
@@ -145,6 +150,7 @@ export class SocketoServer {
     this.webhookUrl = options.webhookUrl
     this.verbose = options.verbose ?? false
     this.logger = options.logger ?? console.log
+    this.push = options.push ?? { appId: 'app_local', secret: 'sk_local_dev' }
 
     if (options.webhooks) {
       this.webhooks = [...options.webhooks]
@@ -576,12 +582,22 @@ export class SocketoServer {
     const app = this.createApp()
     const appKey = this.appKey
 
-    const httpServer = createHttpServer(getRequestListener(app.fetch))
+    const push = createPushServer(this.push)
+    const pusher = getRequestListener(app.fetch)
+    const httpServer = createHttpServer((request, response) =>
+      push.owns(request.url)
+        ? push.request(request, response)
+        : pusher(request, response),
+    )
     this.httpServer = httpServer
     const wss = new WebSocketServer({ noServer: true })
     this.wss = wss
 
     httpServer.on('upgrade', (request, socket, head) => {
+      if (push.owns(request.url)) {
+        push.upgrade(request, socket, head)
+        return
+      }
       const url = new URL(request.url || '/', `http://${host}:${port}`)
       const match = url.pathname.match(/^\/app\/([^/]+)$/)
 
@@ -774,9 +790,17 @@ export class SocketoServer {
     console.log(`
   ${PRIMARY_BOLD}⚡ Socketo Dev Server${RESET}
 
+  ${PRIMARY_BOLD}Pusher protocol${RESET}
   ${DIM}➜${RESET}  ${PRIMARY}WebSocket:${RESET}          ${wsUrl}
   ${DIM}➜${RESET}  ${PRIMARY}REST API:${RESET}           ${restUrl}
 ${credLine}${webhookLine}
+
+  ${PRIMARY_BOLD}Push API${RESET}
+  ${DIM}➜${RESET}  ${PRIMARY}baseUrl:${RESET}            ${restUrl}
+  ${DIM}➜${RESET}  ${PRIMARY}appId:${RESET}              ${this.push.appId}
+  ${DIM}➜${RESET}  ${PRIMARY}secret:${RESET}             ${this.push.secret}
+  ${DIM}Pushes are printed here, never sent.${RESET}
+
   ${DIM}➜${RESET}  ${PRIMARY}Verbose:${RESET}            ${this.verbose ? 'enabled' : 'disabled'} ${DIM}(/v to toggle)${RESET}
 
   ${DIM}Type${RESET} ${PRIMARY}/help${RESET} ${DIM}for interactive commands (e.g. /trigger)${RESET}
