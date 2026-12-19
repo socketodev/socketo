@@ -51,7 +51,7 @@ export class ServerDO extends DurableObject<Env> {
     this.ws.restore()
   }
 
-  public webSocketMessage(ws: WebSocket, message: string) {
+  public webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     return this.ws.handleMessage(ws, message)
   }
 
@@ -60,8 +60,7 @@ export class ServerDO extends DurableObject<Env> {
   }
 
   public webSocketError(ws: WebSocket, error: Error) {
-    const attachment = ws.deserializeAttachment()
-    console.error('WebSocket Error:', attachment?.id, error)
+    console.error('WebSocket Error:', this.connections.socketId(ws), error)
   }
 
   public trigger(payload: Event) {
@@ -119,7 +118,7 @@ export class ServerDO extends DurableObject<Env> {
     }
 
     const { client, server, socketId } = this.connections.upgrade()
-    this.ws.register(server)
+    this.ws.register(server, socketId)
 
     this.connections.sendTo(
       server,

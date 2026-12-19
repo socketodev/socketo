@@ -1,10 +1,11 @@
 import {
   generateSocketId,
   type RealtimeConnection,
-  type SessionSnapshot,
+  type SessionState,
 } from '@socketo/core'
-import { type AttachmentData, isAttachmentData } from '@/types'
+import { isSessionState } from '@/types'
 
+// Cloudflare's limit on a WebSocket attachment, serialized.
 export const MAX_ATTACHMENT_BYTES = 16_384
 
 type WebSocketUpgrade = {
@@ -13,109 +14,70 @@ type WebSocketUpgrade = {
   socketId: string
 }
 
+// The DO's hibernatable sockets. Each one's attachment holds its session's state, written only when
+// the state changes (RealtimeConnection.save), so a woken DO can restore every session.
 export class ConnectionManager {
-  private sockets = new Map<string, WebSocket>()
+  // Socket ids in memory, so a message does not deserialize the attachment to find its socket.
+  private readonly ids = new WeakMap<WebSocket, string>()
 
   constructor(private ctx: DurableObjectState) {}
 
   public upgrade(): WebSocketUpgrade {
     const [server, client] = Object.values(new WebSocketPair())
     const socketId = generateSocketId()
-
-    server.serializeAttachment({ id: socketId, channels: new Set() })
+    server.serializeAttachment({ id: socketId, channels: [] })
     this.ctx.acceptWebSocket(server)
-    this.sockets.set(socketId, server)
-
+    this.ids.set(server, socketId)
     return { server, client, socketId }
   }
 
-  public restore(): WebSocket[] {
-    const sockets = this.ctx.getWebSockets()
-    for (const ws of sockets) {
-      const attachment = ws.deserializeAttachment()
-      if (!isAttachmentData(attachment)) {
-        try {
-          ws.close(1002, 'Invalid connection state')
-        } catch {
-          // The socket may already be closed.
-        }
+  // Every open socket with its state; a socket without a valid one is closed.
+  public restore(): Array<{ ws: WebSocket; state: SessionState }> {
+    const restored: Array<{ ws: WebSocket; state: SessionState }> = []
+    for (const ws of this.ctx.getWebSockets()) {
+      const state = ws.deserializeAttachment()
+      if (isSessionState(state)) {
+        this.ids.set(ws, state.id)
+        restored.push({ ws, state })
         continue
       }
-      const { id } = attachment
-      this.sockets.set(id, ws)
-    }
-    return sockets
-  }
-
-  public getSockets(): WebSocket[] {
-    return [...this.sockets.values()]
-  }
-
-  public toConnection(ws: WebSocket): RealtimeConnection {
-    const attachment = ws.deserializeAttachment()
-    if (!isAttachmentData(attachment))
-      throw new Error('Invalid connection state')
-    const { id } = attachment
-    return {
-      id,
-      send: (message) => {
-        try {
-          ws.send(message)
-        } catch {
-          ws.close(4200, 'Send failed')
-        }
-      },
-      close: (code, reason) => {
-        this.sockets.delete(id)
-        ws.close(code, reason)
-      },
-    }
-  }
-
-  public syncSession(
-    ws: WebSocket,
-    snapshot: SessionSnapshot,
-    state?: AttachmentData,
-  ): boolean {
-    const attachment = state ?? ws.deserializeAttachment()
-    if (!isAttachmentData(attachment)) return false
-
-    attachment.channels = new Set(snapshot.channels)
-    attachment.user_id = snapshot.userId
-    attachment.user_info = snapshot.userInfo
-    attachment.presence_user_id = snapshot.presenceUserId
-    attachment.presence_user_info = snapshot.presenceUserInfo
-
-    if (!isAttachmentWithinLimit(attachment)) return false
-
-    try {
-      ws.serializeAttachment(attachment)
-    } catch {
-      return false
-    }
-
-    return true
-  }
-
-  public remove(ws: WebSocket): string | undefined {
-    const attachment = ws.deserializeAttachment()
-    if (isAttachmentData(attachment)) {
-      this.sockets.delete(attachment.id)
-      return attachment.id
-    }
-
-    for (const [id, socket] of this.sockets) {
-      if (socket === ws) {
-        this.sockets.delete(id)
-        return id
+      try {
+        ws.close(1002, 'Invalid connection state')
+      } catch {
+        // Already closed.
       }
     }
+    return restored
+  }
 
-    return undefined
+  public socketId(ws: WebSocket): string | undefined {
+    const cached = this.ids.get(ws)
+    if (cached) return cached
+    const state = ws.deserializeAttachment()
+    if (!isSessionState(state)) return undefined
+    this.ids.set(ws, state.id)
+    return state.id
+  }
+
+  public toConnection(id: string, ws: WebSocket): RealtimeConnection {
+    return {
+      id,
+      send: (message) => this.sendTo(ws, message),
+      close: (code, reason) => ws.close(code, reason),
+      save: (state) => {
+        try {
+          ws.serializeAttachment(state)
+        } catch {
+          // Over the limit despite the core's budget: 4100 makes the client back off, where 4200
+          // would reconnect at once and loop.
+          ws.close(4100, 'Connection state too large')
+        }
+      },
+    }
   }
 
   public getSocketCount() {
-    return this.sockets.size
+    return this.ctx.getWebSockets().length
   }
 
   public sendTo(ws: WebSocket, message: string) {
@@ -124,20 +86,5 @@ export class ConnectionManager {
     } catch {
       ws.close(4200, 'Send failed')
     }
-  }
-}
-
-function isAttachmentWithinLimit(attachment: AttachmentData) {
-  try {
-    const serialized = JSON.stringify({
-      ...attachment,
-      channels: [...attachment.channels],
-    })
-    return (
-      serialized !== undefined &&
-      new TextEncoder().encode(serialized).byteLength <= MAX_ATTACHMENT_BYTES
-    )
-  } catch {
-    return false
   }
 }

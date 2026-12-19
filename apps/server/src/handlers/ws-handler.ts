@@ -4,7 +4,6 @@ import {
   isStringValue,
   type JsonValue,
   RealtimeNamespace,
-  type SessionSnapshot,
   type WebhookEndpointConfig,
   type WebhookEvent,
 } from '@socketo/core'
@@ -14,7 +13,6 @@ import {
   type ConnectionManager,
   MAX_ATTACHMENT_BYTES,
 } from '../managers/connection-manager'
-import { isAttachmentData } from '../types'
 export class WebSocketHandler {
   private namespace: RealtimeNamespace | undefined
   private webhooks: WebhookEndpointConfig[] = []
@@ -55,14 +53,13 @@ export class WebSocketHandler {
           this.emitWebhook({ name: 'member_removed', channel, user_id: userId })
         },
         onClientEvent: (event) => {
-          const serialized = isStringValue(event.data)
-            ? event.data
-            : JSON.stringify(event.data)
           this.emitWebhook({
             name: 'client_event',
             channel: event.channel,
             event: event.event,
-            data: serialized,
+            data: isStringValue(event.data)
+              ? event.data
+              : JSON.stringify(event.data),
             socket_id: event.exceptId,
             user_id: event.userId,
           })
@@ -77,32 +74,8 @@ export class WebSocketHandler {
 
   public restore() {
     const namespace = this.getNamespace()
-    this.connections.restore()
-
-    for (const ws of this.connections.getSockets()) {
-      const snapshot = ws.deserializeAttachment()
-      if (!isAttachmentData(snapshot)) {
-        this.connections.remove(ws)
-        try {
-          ws.close(1002, 'Invalid connection state')
-        } catch {
-          // The socket may already be closed.
-        }
-        continue
-      }
-      const session: SessionSnapshot = {
-        id: snapshot.id,
-        channels: [...snapshot.channels],
-      }
-      if (snapshot.user_id) session.userId = snapshot.user_id
-      if (snapshot.user_info) session.userInfo = snapshot.user_info
-      if (snapshot.presence_user_id) {
-        session.presenceUserId = snapshot.presence_user_id
-      }
-      if (snapshot.presence_user_info) {
-        session.presenceUserInfo = snapshot.presence_user_info
-      }
-      namespace.restore(this.connections.toConnection(ws), session)
+    for (const { ws, state } of this.connections.restore()) {
+      namespace.restore(this.connections.toConnection(state.id, ws), state)
     }
   }
 
@@ -113,58 +86,23 @@ export class WebSocketHandler {
     return this.namespace
   }
 
-  public register(ws: WebSocket) {
-    const namespace = this.getNamespace()
-    const connection = this.connections.toConnection(ws)
-    namespace.connect(connection)
-    const snapshot = namespace.getSession(connection.id)
-    if (!snapshot || !this.connections.syncSession(ws, snapshot)) {
-      this.connections.remove(ws)
-      void namespace.disconnect(connection.id)
-      // 4100–4199: the client reconnects after a backoff; 4200 would reconnect at once, a loop.
-      ws.close(4100, 'Connection state too large')
-    }
+  public register(ws: WebSocket, socketId: string) {
+    this.getNamespace().connect(this.connections.toConnection(socketId, ws))
   }
 
-  public async handleMessage(ws: WebSocket, message: string) {
-    const namespace = this.getNamespace()
-    const attachment = ws.deserializeAttachment()
-    if (!isAttachmentData(attachment)) {
-      const socketId = this.connections.remove(ws)
-      if (socketId) await namespace.disconnect(socketId)
+  public handleMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    const socketId = this.connections.socketId(ws)
+    if (!socketId) {
       ws.close(1002, 'Invalid connection state')
       return
     }
-    const { id } = attachment
-
-    await namespace.receive(id, message)
-
-    const snapshot = namespace.getSession(id)
-    if (!snapshot || !this.connections.syncSession(ws, snapshot, attachment)) {
-      this.connections.remove(ws)
-      await namespace.disconnect(id)
-      // 4100–4199: the client reconnects after a backoff; 4200 would reconnect at once, a loop.
-      ws.close(4100, 'Connection state too large')
-    }
+    if (typeof message !== 'string') return
+    this.getNamespace().receive(socketId, message)
   }
 
-  public async handleClose(ws: WebSocket) {
-    const snapshot = ws.deserializeAttachment()
-    if (!isAttachmentData(snapshot)) {
-      const socketId = this.connections.remove(ws)
-      if (socketId && this.namespace) {
-        await this.namespace.disconnect(socketId)
-      }
-      return
-    }
-
-    try {
-      if (this.namespace) {
-        await this.namespace.disconnect(snapshot.id)
-      }
-    } finally {
-      this.connections.remove(ws)
-    }
+  public handleClose(ws: WebSocket) {
+    const socketId = this.connections.socketId(ws)
+    if (socketId) this.namespace?.disconnect(socketId)
   }
 
   public trigger(payload: Event) {
@@ -232,7 +170,7 @@ export class WebSocketHandler {
       key: config.key,
       secret: config.secret,
       enableClientEvents: config.enable_client_events,
-      // The attachment adds its own key names to the snapshot: a margin below its limit.
+      // The state's JSON size; structured clone, which the limit measures, differs a little.
       maxSessionBytes: MAX_ATTACHMENT_BYTES - 512,
     }
   }

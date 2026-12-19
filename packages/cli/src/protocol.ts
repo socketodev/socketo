@@ -14,8 +14,8 @@ export type {
   PresenceData,
   RealtimeConnection,
   RealtimeHooks,
-  RealtimeMessageGuardResult,
-  SessionSnapshot,
+  SessionState,
+  SocketSummary,
   TriggerResult,
   UserInfo,
 } from '@socketo/core'

@@ -630,7 +630,7 @@ export class SocketoServer {
         ws.on('message', (rawData: string | Buffer) => {
           this.startActivityTimer(socketId, ws)
           const text = Buffer.isBuffer(rawData) ? rawData.toString() : rawData
-          void this.namespace.receive(socketId, text).catch(() => undefined)
+          this.namespace.receive(socketId, text)
         })
 
         ws.on('close', () => {

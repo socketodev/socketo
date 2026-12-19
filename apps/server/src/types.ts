@@ -1,4 +1,9 @@
-import { isStringValue, type JsonObject, type JsonValue } from '@socketo/core'
+import {
+  isStringValue,
+  type JsonObject,
+  type JsonValue,
+  type SessionState,
+} from '@socketo/core'
 import type { Context } from 'hono'
 import type { ServerDO } from './durable-objects/server'
 
@@ -47,39 +52,21 @@ export type UnsubscribeData = {
   channel?: string
 }
 
-export type AttachmentData = {
-  id: string
-  channels: Set<string>
-  user_id?: string
-  user_info?: JsonObject
-  presence_user_id?: Record<string, string>
-  presence_user_info?: Record<string, JsonObject>
-}
-
-type AttachmentCandidate = {
-  id?: string | number
-  channels?: Set<string | number>
-}
-
-export function isAttachmentData(
-  value: AttachmentCandidate | null | undefined,
-): value is AttachmentData {
-  if (
-    value === null ||
-    value === undefined ||
-    typeof value.id !== 'string' ||
-    value.id.length === 0 ||
-    !(value.channels instanceof Set)
-  ) {
-    return false
-  }
-
-  return [...value.channels].every(isStringValue)
+// A socket's attachment is its session's state (SessionState from @socketo/core).
+export function isSessionState(value: unknown): value is SessionState {
+  if (typeof value !== 'object' || value === null) return false
+  const { id, channels } = value as { id?: unknown; channels?: unknown }
+  return (
+    typeof id === 'string' &&
+    id.length > 0 &&
+    Array.isArray(channels) &&
+    channels.every(isStringValue)
+  )
 }
 
 declare global {
   interface WebSocket {
-    deserializeAttachment(): AttachmentCandidate | null
-    serializeAttachment(data: AttachmentData): void
+    deserializeAttachment(): unknown
+    serializeAttachment(data: SessionState): void
   }
 }

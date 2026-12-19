@@ -1,5 +1,3 @@
-import type { IncomingMessage } from './messages'
-
 export type JsonPrimitive = string | number | boolean | null
 export type JsonValue = JsonPrimitive | JsonObject | JsonValue[]
 export type JsonObject = { [key: string]: JsonValue }
@@ -9,7 +7,7 @@ export type AppPolicy = {
   key: string
   secret: string
   enableClientEvents: boolean
-  // The largest a connection's state (its SessionSnapshot as JSON) may grow, for a server that keeps
+  // The largest a connection's state (its SessionState as JSON) may grow, for a server that keeps
   // it per socket in limited room (a Durable Object attachment). A subscribe or signin that would
   // pass it is refused with a pusher:error; none when unset.
   maxSessionBytes?: number
@@ -19,15 +17,26 @@ export type RealtimeConnection = {
   id: string
   send(message: string): void
   close(code?: number, reason?: string): void
+  // Keeps the session's state across restarts (a Durable Object's socket attachment); called only
+  // when the state changes. A server that never restarts leaves it out.
+  save?(state: SessionState): void
 }
 
-export type SessionSnapshot = {
+// What restore() needs to rebuild a socket's session. Compact for a Durable Object attachment
+// (16 KiB): presence infos are listed once in `infos` and referenced by index.
+export type SessionState = {
+  id: string
+  // Non-presence channels.
+  channels: string[]
+  user?: [userId: string, info: UserInfo]
+  presence?: Array<[channel: string, userId: string, info: number]>
+  infos?: UserInfo[]
+}
+
+export type SocketSummary = {
   id: string
   channels: string[]
   userId?: string
-  userInfo?: UserInfo
-  presenceUserId?: Record<string, string>
-  presenceUserInfo?: Record<string, UserInfo>
 }
 
 export type PresenceData = {
@@ -52,27 +61,15 @@ export type BroadcastEvent = {
   userId?: string
 }
 
+// Called synchronously, after the change; errors are ignored. Slow work (webhooks) belongs in the
+// server's background (a Durable Object's waitUntil).
 export type RealtimeHooks = {
-  beforeMessage?: (
-    socketId: string,
-    message: IncomingMessage,
-  ) =>
-    | RealtimeMessageGuardResult
-    | undefined
-    | Promise<RealtimeMessageGuardResult | undefined>
-  onBroadcast?: (
-    event: BroadcastEvent & { recipientCount: number },
-  ) => void | Promise<void>
-  onChannelOccupied?: (channel: string) => void | Promise<void>
-  onChannelVacated?: (channel: string) => void | Promise<void>
-  onMemberAdded?: (channel: string, userId: string) => void | Promise<void>
-  onMemberRemoved?: (channel: string, userId: string) => void | Promise<void>
-  onClientEvent?: (event: BroadcastEvent) => void | Promise<void>
-}
-
-export type RealtimeMessageGuardResult = {
-  code: number
-  message: string
+  onChannelOccupied?: (channel: string) => void
+  onChannelVacated?: (channel: string) => void
+  onMemberAdded?: (channel: string, userId: string) => void
+  onMemberRemoved?: (channel: string, userId: string) => void
+  // data is the event's data as sent, a string.
+  onClientEvent?: (event: BroadcastEvent) => void
 }
 
 export type EventPayload = {
