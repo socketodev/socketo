@@ -16,7 +16,7 @@
 - Start the local CLI with `bun run --filter=@socketo/cli start`; it is a standalone Node `ws` adapter over `@socketo/core`.
 - Deploy only through `bun run --filter=@socketo/server deploy`; this runs `vite build` before `wrangler deploy`.
 - Regenerate Cloudflare bindings after changing `apps/server/wrangler.jsonc` with `bun run --filter=@socketo/server cf-typegen`; `apps/server/worker-configuration.d.ts` is generated and should not be edited manually.
-- Run `bunx oxlint .` for the configured Oxlint rules; `bunx tsc -p apps/server/tsconfig.json --noEmit` is the focused typecheck.
+- Run `bun run lint` (Oxlint, `.oxlintrc.json`) and `bun run format` (oxfmt, `.oxfmtrc.json`: 2 spaces, single quotes, no semicolons, sorted imports); `bunx tsc -p apps/server/tsconfig.json --noEmit` is the focused typecheck.
 
 ## Local Worker Setup
 

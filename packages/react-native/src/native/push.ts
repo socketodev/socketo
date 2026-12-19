@@ -17,6 +17,7 @@ import {
   unregisterForNotificationsAsync,
 } from 'expo-notifications'
 import { AppState, Platform } from 'react-native'
+
 import type { ClientError, ConnectionState, PushEvent } from '../core/client.ts'
 import { CoreClient } from '../core/client.ts'
 

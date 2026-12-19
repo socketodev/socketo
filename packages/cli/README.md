@@ -48,13 +48,13 @@ Options:
 
 You can also configure default credentials and webhooks via environment variables:
 
-| Variable | Description | Default |
-|---|---|---|
-| `SOCKETO_APP_ID` | Pusher App ID | Matches `SOCKETO_APP_KEY` |
-| `SOCKETO_APP_KEY` | Pusher App Key | `local` |
-| `SOCKETO_APP_SECRET` | Pusher App Secret | Matches `SOCKETO_APP_KEY` |
-| `SOCKETO_WEBHOOK_URL` | Webhook URL for outbound event delivery | _(none)_ |
-| `SOCKETO_WEBHOOK_EVENTS` | Comma-separated event types to dispatch | All events |
+| Variable                 | Description                             | Default                   |
+| ------------------------ | --------------------------------------- | ------------------------- |
+| `SOCKETO_APP_ID`         | Pusher App ID                           | Matches `SOCKETO_APP_KEY` |
+| `SOCKETO_APP_KEY`        | Pusher App Key                          | `local`                   |
+| `SOCKETO_APP_SECRET`     | Pusher App Secret                       | Matches `SOCKETO_APP_KEY` |
+| `SOCKETO_WEBHOOK_URL`    | Webhook URL for outbound event delivery | _(none)_                  |
+| `SOCKETO_WEBHOOK_EVENTS` | Comma-separated event types to dispatch | All events                |
 
 ### Client SDK
 
@@ -187,11 +187,13 @@ socketo generate
 ## Supported
 
 **Channels**
+
 - Public channels (`<name>`)
 - Private channels (`private-<name>`) with HMAC SHA-256 signature verification
 - Presence channels (`presence-<name>`) with `user_id` and `user_info` lifecycle
 
 **WebSocket Protocol**
+
 - `pusher:connection_established` handshake (with `socket_id` and `activity_timeout: 120`)
 - Subscribe / unsubscribe (public, private, presence)
 - Client events (`client-*`)
@@ -200,23 +202,24 @@ socketo generate
 - Auth signature validation (when `--app-secret` is set)
 
 **Presence Channels**
+
 - `channel_data` with `user_id` and `user_info`
 - `pusher_internal:subscription_succeeded` with member list (`ids`, `hash`, `count`)
 - `member_added` / `member_removed` events (with `user_id` in client events)
 
 **REST API**
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/apps/:id/sockets` | Active socket count |
-| `POST` | `/apps/:id/events` | Trigger events (single or multi-channel) |
-| `POST` | `/apps/:id/batch_events` | Batch trigger (max 10 events) |
-| `POST` | `/apps/:id/auth` | Auth endpoint for private/presence channels |
-| `GET` | `/apps/:id/channels` | List channels |
-| `GET` | `/apps/:id/channels/:name` | Channel info |
-| `GET` | `/apps/:id/channels/:name/users` | Presence users |
-| `POST` | `/apps/:id/users/:user_id/terminate_connections` | Disconnect user |
-| `POST` | `/apps/:id/users/:user_id/events` | Send event directly to authenticated user |
+| Method | Path                                             | Description                                 |
+| ------ | ------------------------------------------------ | ------------------------------------------- |
+| `GET`  | `/apps/:id/sockets`                              | Active socket count                         |
+| `POST` | `/apps/:id/events`                               | Trigger events (single or multi-channel)    |
+| `POST` | `/apps/:id/batch_events`                         | Batch trigger (max 10 events)               |
+| `POST` | `/apps/:id/auth`                                 | Auth endpoint for private/presence channels |
+| `GET`  | `/apps/:id/channels`                             | List channels                               |
+| `GET`  | `/apps/:id/channels/:name`                       | Channel info                                |
+| `GET`  | `/apps/:id/channels/:name/users`                 | Presence users                              |
+| `POST` | `/apps/:id/users/:user_id/terminate_connections` | Disconnect user                             |
+| `POST` | `/apps/:id/users/:user_id/events`                | Send event directly to authenticated user   |
 
 Query params: `?filter_by_prefix=` and `?info=user_count,subscription_count`.
 

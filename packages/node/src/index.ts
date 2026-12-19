@@ -255,7 +255,7 @@ export class PushClient {
         typeof json === 'object' && json !== null && 'data' in json
           ? json.data
           : null
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the response shape is the API's contract (start.md); the SDK does not re-validate it
+      // SAFETY: the response shape is the API's contract (start.md); the SDK does not re-validate it.
       return ok(data as T)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

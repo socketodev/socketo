@@ -41,6 +41,17 @@
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error"
   },
+  "overrides": [
+    {
+      // The SDKs have no dependencies, so no schema library: they parse the wire's JSON by hand,
+      // with typeof, at the boundary.
+      "files": ["packages/node/**", "packages/react-native/**"],
+      "rules": {
+        "anti-slop/no-runtime-typeof": "off",
+        "anti-slop/no-unknown-parameters": "off"
+      }
+    }
+  ],
   "env": {
     "builtin": true
   }

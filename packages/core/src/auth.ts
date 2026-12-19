@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+
 import type { AppPolicy } from './types'
 
 export function safeTimingEqual(a: string, b: string): boolean {

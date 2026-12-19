@@ -10,15 +10,15 @@ npm install @kaly-dev/node
 import { PushClient } from '@kaly-dev/node'
 
 const push = new PushClient({
-	appId: process.env.PUSH_APP_ID!,
-	appSecret: process.env.PUSH_APP_SECRET!,
+  appId: process.env.PUSH_APP_ID!,
+  appSecret: process.env.PUSH_APP_SECRET!,
 })
 
 const { data, error } = await push.publish({
-	to: { userId: 'u_123' },
-	event: 'message.created',
-	data: { chatId: 'c_9', text: 'hi' },
-	push: { title: 'New message', body: 'hi' },
+  to: { userId: 'u_123' },
+  event: 'message.created',
+  data: { chatId: 'c_9', text: 'hi' },
+  push: { title: 'New message', body: 'hi' },
 })
 ```
 
@@ -30,16 +30,16 @@ Methods do not throw: check `error` first.
 
 ```ts
 if (error) {
-	console.error(error.status, error.code, error.message)
+  console.error(error.status, error.code, error.message)
 }
 ```
 
-| `error` | Value |
-| --- | --- |
-| `status` | The HTTP status, or `0` when there was no answer |
-| `code` | A code from the [HTTP API](https://kaly.dev/docs/http-api#errors), `network`, or `invalid_argument` |
-| `errors` | Every mistake in the request, with its `path` |
-| `retryAfter` | Seconds to wait, with `rate_limited` |
+| `error`      | Value                                                                                               |
+| ------------ | --------------------------------------------------------------------------------------------------- |
+| `status`     | The HTTP status, or `0` when there was no answer                                                    |
+| `code`       | A code from the [HTTP API](https://kaly.dev/docs/http-api#errors), `network`, or `invalid_argument` |
+| `errors`     | Every mistake in the request, with its `path`                                                       |
+| `retryAfter` | Seconds to wait, with `rate_limited`                                                                |
 
 The SDK does not retry by itself.
 
@@ -49,9 +49,9 @@ Your app asks your backend for a token. Sign one for the user who is logged in:
 
 ```ts
 app.get('/push-token', requireLogin, async (req, res) => {
-	const { data: token, error } = await push.createUserToken(req.user.id)
-	if (error) return res.status(500).end()
-	res.json({ token })
+  const { data: token, error } = await push.createUserToken(req.user.id)
+  if (error) return res.status(500).end()
+  res.json({ token })
 })
 ```
 
@@ -83,7 +83,7 @@ Call this from your logout endpoint, with the `deviceId` your app sent:
 
 ```ts
 if (deviceId) {
-	await push.removeDevice(userId, deviceId)
+  await push.removeDevice(userId, deviceId)
 }
 ```
 

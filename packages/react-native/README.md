@@ -12,15 +12,15 @@ Create one client when the user logs in, or when the app starts with a user alre
 import { createPushClient } from '@kaly-dev/react-native'
 
 const push = createPushClient({
-	appId: 'your-app-id',
-	tokenProvider: async () => {
-		const response = await fetch('https://api.example.com/push-token')
-		return (await response.json()).token
-	},
+  appId: 'your-app-id',
+  tokenProvider: async () => {
+    const response = await fetch('https://api.example.com/push-token')
+    return (await response.json()).token
+  },
 })
 
 push.on('message.created', (event) => {
-	addMessage(event.data)
+  addMessage(event.data)
 })
 ```
 
@@ -46,7 +46,7 @@ Call it again at each start and after each login, because the device token can c
 import { getPermissionsAsync } from 'expo-notifications'
 
 if ((await getPermissionsAsync()).granted) {
-	await push.enablePush()
+  await push.enablePush()
 }
 ```
 
@@ -56,11 +56,11 @@ Without `google-services.json`, `enablePush()` throws on Android. Catch the erro
 
 The SDK never asks by itself, so you choose the moment:
 
-| Moment | How |
-| --- | --- |
-| After login | Call `enablePush()` after you create the client |
-| At the first start, before login | Call `requestPermissionsAsync()` from `expo-notifications`. The check above registers the device after login |
-| With a button, for example in settings | Call `enablePush()` when the user taps it |
+| Moment                                 | How                                                                                                          |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| After login                            | Call `enablePush()` after you create the client                                                              |
+| At the first start, before login       | Call `requestPermissionsAsync()` from `expo-notifications`. The check above registers the device after login |
+| With a button, for example in settings | Call `enablePush()` when the user taps it                                                                    |
 
 After a no, the system may not show the prompt again. Then send the user to the system settings with `Linking.openSettings()` from `react-native`.
 
@@ -99,15 +99,15 @@ Notifications now also arrive while the app is open. To show them, set a [notifi
 
 ## Options
 
-| Option | Value |
-| --- | --- |
-| `appId` | From the dashboard |
-| `tokenProvider` | Returns a user token; called again when one expires |
-| `baseUrl` | Only for the [local server](https://kaly.dev/docs/local-server) |
-| `realtime` | `false` for notifications only |
-| `apnsSandbox` | Whether iOS tokens are for development; on in development builds |
+| Option          | Value                                                                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appId`         | From the dashboard                                                                                                                             |
+| `tokenProvider` | Returns a user token; called again when one expires                                                                                            |
+| `baseUrl`       | Only for the [local server](https://kaly.dev/docs/local-server)                                                                                |
+| `realtime`      | `false` for notifications only                                                                                                                 |
+| `apnsSandbox`   | Whether iOS tokens are for development; on in development builds                                                                               |
 | `onStateChange` | Called with `idle`, `connecting`, `ready`, `waiting` (before it tries again) or `stopped` (after logout). At `ready`, load what the app missed |
-| `onError` | Called with `code` and `message` |
+| `onError`       | Called with `code` and `message`                                                                                                               |
 
 ## Without Expo modules
 

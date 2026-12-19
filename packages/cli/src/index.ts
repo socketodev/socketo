@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
 import { parseArgs } from 'node:util'
+
 import type { JsonValue } from '@socketo/core'
 import { isStringValue, signRestRequest } from '@socketo/core'
+
 import { startInteractiveRepl } from './repl.js'
 import { SocketoServer } from './worker.js'
 

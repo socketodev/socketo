@@ -156,7 +156,7 @@ export class RealtimeNamespace {
     const session = this.sessions.get(socketId)
     if (!session) return
     this.sessions.delete(socketId)
-    for (const channel of [...session.channels.keys()]) {
+    for (const channel of session.channels.keys()) {
       this.leave(session, channel)
     }
     if (session.user) this.untie(session.user.userId, session)
@@ -308,7 +308,7 @@ export class RealtimeNamespace {
 
   // Pusher closes them with 4200: the client reconnects, and the app's auth endpoint refuses it.
   public terminateUserConnections(userId: string) {
-    for (const session of [...(this.users.get(userId)?.keys() ?? [])]) {
+    for (const session of this.users.get(userId)?.keys() ?? []) {
       try {
         session.connection.close(4200, 'Terminated by server')
       } catch {
@@ -318,11 +318,7 @@ export class RealtimeNamespace {
     }
   }
 
-  public sendToUser(
-    userId: string,
-    event: string,
-    data: JsonValue,
-  ): { sent: number } {
+  public sendToUser(userId: string, event: string, data: JsonValue) {
     const message = serializeMessage({
       event,
       channel: `${SERVER_TO_USER_PREFIX}${userId}`,
@@ -809,7 +805,7 @@ function encodeState(
 
 // A plain object whose keys are user input: defineProperty keeps a key like '__proto__' an own
 // property, and the object stays structured-clone safe for Durable Object RPC.
-function ownRecord<T>(entries: Array<[string, T]>): Record<string, T> {
+function ownRecord<T>(entries: Array<[string, T]>) {
   const record: Record<string, T> = {}
   for (const [key, value] of entries) {
     Object.defineProperty(record, key, {
