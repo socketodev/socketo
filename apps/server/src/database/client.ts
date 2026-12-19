@@ -1,4 +1,5 @@
 import { Kysely } from 'kysely'
+
 import { DoSqliteDialect } from './dialects/do-sqlite-dialect'
 import type { Database } from './types'
 

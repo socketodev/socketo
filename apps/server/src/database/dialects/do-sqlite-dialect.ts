@@ -1,8 +1,6 @@
-import type { SqlStorage } from '@cloudflare/workers-types'
 import type {
   DatabaseConnection,
   DatabaseIntrospector,
-  DatabaseMetadata,
   DatabaseMetadataOptions,
   Dialect,
   DialectAdapter,
@@ -200,6 +198,7 @@ class DoSqliteIntrospector implements DatabaseIntrospector {
       return {
         name: table.name,
         isView: table.type === 'view',
+        isForeign: false,
         columns: columnInfo.map((col) => ({
           name: col.name,
           dataType: col.type,
@@ -209,14 +208,6 @@ class DoSqliteIntrospector implements DatabaseIntrospector {
         })),
       }
     })
-  }
-
-  async getMetadata(
-    options?: DatabaseMetadataOptions,
-  ): Promise<DatabaseMetadata> {
-    return {
-      tables: await this.getTables(options),
-    }
   }
 }
 
