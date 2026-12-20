@@ -22,11 +22,13 @@ const { data, error } = await push.publish({
 })
 ```
 
-Keep the app secret on your server. For the [local server](https://socketo.dev/docs/local-server), add `baseUrl: 'http://localhost:8787'`.
+Keep the app secret on your server. For the [local server](https://socketo.dev/docs/local-server), add `baseUrl: 'http://localhost:8787'`. A missing `appId` or `appSecret` throws here, so an unset variable shows at startup.
+
+A request gives up after 10 seconds with `network`; set `timeout` in milliseconds for another limit.
 
 ## Errors
 
-Methods do not throw: check `error` first.
+Methods that call the API do not throw: check `error` first.
 
 ```ts
 if (error) {
@@ -34,12 +36,12 @@ if (error) {
 }
 ```
 
-| `error`      | Value                                                                                                  |
-| ------------ | ------------------------------------------------------------------------------------------------------ |
-| `status`     | The HTTP status, or `0` when there was no answer                                                       |
-| `code`       | A code from the [HTTP API](https://socketo.dev/docs/http-api#errors), `network`, or `invalid_argument` |
-| `errors`     | Every mistake in the request, with its `path`                                                          |
-| `retryAfter` | Seconds to wait, with `rate_limited`                                                                   |
+| `error`      | Value                                                                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`     | The HTTP status, or `0` when there was no answer                                                                                                                                       |
+| `code`       | A code from the [HTTP API](https://socketo.dev/docs/http-api#errors), `network`, `invalid_argument`, or `invalid_response` (an answer that is not the API's, from a proxy for example) |
+| `errors`     | Every mistake in the request, with its `path`                                                                                                                                          |
+| `retryAfter` | Seconds to wait, with `rate_limited`                                                                                                                                                   |
 
 The SDK does not retry by itself.
 
@@ -76,7 +78,9 @@ const { data, error } = await push.publish([event1, event2])
 // data.eventIds, in the same order
 ```
 
-When you retry, set your own `eventId` on the event, so the app can drop the second copy.
+When you retry, set your own `eventId` on the event, so the app can drop the second copy. Retry `network`, not `invalid_response`: that request reached the server.
+
+A user with the app open gets the event live and no notification. Set `push.always: true` for a notification on every device anyway, for reminders and security alerts.
 
 ## Channels
 

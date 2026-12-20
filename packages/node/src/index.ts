@@ -1,23 +1,21 @@
 // Server SDK for Socketo (start.md → User token, http-api.md, push-setup.md). No dependencies: fetch and WebCrypto,
 // so it runs on Node 20+, Bun, Deno and Workers. Methods never throw: those with a response body
-// resolve to { data, error }, those without (204) to { error }.
+// resolve to { data, error }, those without (204) to { error }. The constructor throws on a
+// missing appId or appSecret, so a missing env var shows at startup.
 
 export interface PushClientOptions {
   readonly appId: string
-  // Server credential; never ship it in a client.
+  /** Server credential; never ship it in a client. */
   readonly appSecret: string
+  /** Only for the local server: `http://localhost:8787`. */
   readonly baseUrl?: string
+  /** The Pusher key in channel and user signatures; only for a local server started with a different `--app-key`. Defaults to `appId`. */
+  readonly appKey?: string
+  /** Milliseconds before a request gives up with code `network`. Defaults to 10 000. */
+  readonly timeout?: number
 }
 
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | ReadonlyArray<Json>
-  | { readonly [key: string]: Json }
-
-// A channel reaches its subscribers live only: no push.
+/** A user, a topic, or a channel; a channel reaches its subscribers live only, with no push. */
 export type Target =
   | { readonly userId: string }
   | { readonly topic: string }
@@ -26,27 +24,32 @@ export type Target =
 export interface PublishEvent {
   readonly to: Target
   readonly event: string
-  readonly data: { readonly [key: string]: Json }
-  // Omit for a realtime-only event: it never falls back to push.
-  // category picks action buttons the app registered (action-buttons.md).
+  /** A JSON object. Typed as object so that your own interfaces fit. */
+  readonly data: object
+  /** Omit for a realtime-only event: it never falls back to push. */
   readonly push?: {
     readonly title: string
     readonly body: string
+    /** Picks the action buttons the app registered for this category. */
     readonly category?: string
+    /** Push to every device even when the user is connected: reminders, security alerts. */
+    readonly always?: boolean
   }
+  /** Your own id, so the app drops the second copy when you retry. */
   readonly eventId?: string
 }
 
-// status is the HTTP status, or 0 when no response came (code 'network') or the SDK refused the
-// call (code 'invalid_argument').
+/**
+ * status is the HTTP status, or 0 when no response came (code `network`) or the SDK refused the
+ * call (code `invalid_argument`).
+ */
 export interface PushError {
   readonly status: number
-  // code and message of the first error; errors has them all (each validation issue, with its
-  // path in the request).
+  /** code and message of the first error; errors has them all, each with its path in the request. */
   readonly code: string
   readonly message: string
   readonly errors: ReadonlyArray<ApiError>
-  // Seconds, on 429 rate_limited; 429 quota_exceeded has none and is not retried (http-api.md → Errors).
+  /** Seconds, on 429 rate_limited; 429 quota_exceeded has none and is not retried. */
   readonly retryAfter?: number
 }
 
@@ -60,7 +63,7 @@ export type Result<T> =
   | { readonly data: T; readonly error: null }
   | { readonly data: null; readonly error: PushError }
 
-// For calls whose endpoint returns no body (204).
+/** For calls whose endpoint returns no body (204). */
 export interface ErrorResult {
   readonly error: PushError | null
 }
@@ -68,6 +71,9 @@ export interface ErrorResult {
 const DEFAULT_BASE_URL = 'https://api.socketo.dev'
 // The server accepts tokens up to 24 hours ahead (start.md → User token).
 const MAX_TOKEN_SECONDS = 24 * 60 * 60
+// The token's sub (start.md → User token).
+const MAX_USER_ID_LENGTH = 128
+const DEFAULT_TIMEOUT_MS = 10_000
 const encoder = new TextEncoder()
 
 function ok<T>(data: T): Result<T> {
@@ -143,17 +149,26 @@ async function responseError(response: Response): Promise<PushError> {
 export class PushClient {
   readonly #appId: string
   readonly #appSecret: string
+  readonly #appKey: string
   readonly #baseUrl: string
+  readonly #timeout: number
   #key: Promise<CryptoKey> | undefined
 
   constructor(options: PushClientOptions) {
+    if (!options.appId || !options.appSecret) {
+      throw new TypeError('PushClient needs appId and appSecret')
+    }
     this.#appId = options.appId
     this.#appSecret = options.appSecret
+    this.#appKey = options.appKey ?? options.appId
     this.#baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, '')
+    this.#timeout = options.timeout ?? DEFAULT_TIMEOUT_MS
   }
 
-  // HS256 user token for the client's tokenProvider (start.md → User token). Call it only for the user
-  // your own session has logged in.
+  /**
+   * HS256 user token for the client's tokenProvider. Call it only for the user your own session
+   * has logged in. Valid for an hour; `expiresIn` in seconds, up to 24 hours.
+   */
   async createUserToken(
     userId: string,
     options: { expiresIn?: number } = {},
@@ -162,6 +177,11 @@ export class PushClient {
     if (!(expiresIn > 0 && expiresIn <= MAX_TOKEN_SECONDS)) {
       return invalidArgument(`expiresIn must be 1–${MAX_TOKEN_SECONDS} seconds`)
     }
+    if (userId.length === 0 || userId.length > MAX_USER_ID_LENGTH) {
+      return invalidArgument(
+        `userId must be 1–${MAX_USER_ID_LENGTH} characters`,
+      )
+    }
     const iat = Math.floor(Date.now() / 1000)
     const claims = { sub: userId, app: this.#appId, iat, exp: iat + expiresIn }
     const header = JSON.stringify({ alg: 'HS256', typ: 'JWT' })
@@ -169,32 +189,36 @@ export class PushClient {
     return ok(`${body}.${base64Url(await this.#sign(body))}`)
   }
 
-  // The answer to a Pusher client's user sign-in (pusher-js's userAuthentication endpoint), for
-  // the user your own session has logged in: { auth, user_data }, returned as the endpoint's JSON.
-  async authenticateUser(
+  /**
+   * The answer to a Pusher client's user sign-in (pusher-js's userAuthentication endpoint), for
+   * the user your own session has logged in: `{ auth, user_data }`, returned as the endpoint's JSON.
+   */
+  async authenticateUser<User extends { readonly id: string }>(
     socketId: string,
-    user: { readonly id: string; readonly [key: string]: Json },
+    user: User,
   ): Promise<{ auth: string; user_data: string }> {
     const userData = JSON.stringify(user)
     const hex = await this.#signHex(`${socketId}::user::${userData}`)
-    return { auth: `${this.#appId}:${hex}`, user_data: userData }
+    return { auth: `${this.#appKey}:${hex}`, user_data: userData }
   }
 
-  // The answer to a channel authorization (the React Native SDK's channelAuthorizer, pusher-js's
-  // channelAuthorization endpoint), once your own session allows the user on the channel. A
-  // presence channel needs the member: its user id and the info others see.
+  /**
+   * The answer to a channel authorization (the React Native SDK's channelAuthorizer, pusher-js's
+   * channelAuthorization endpoint), once your own session allows the user on the channel. A
+   * presence channel needs the member: its user id and the info others see.
+   */
   async authorizeChannel(
     socketId: string,
     channel: string,
-    member?: { readonly user_id: string; readonly user_info?: Json },
+    member?: { readonly user_id: string; readonly user_info?: unknown },
   ): Promise<{ auth: string; channel_data?: string }> {
     if (member === undefined) {
       const hex = await this.#signHex(`${socketId}:${channel}`)
-      return { auth: `${this.#appId}:${hex}` }
+      return { auth: `${this.#appKey}:${hex}` }
     }
     const channelData = JSON.stringify(member)
     const hex = await this.#signHex(`${socketId}:${channel}:${channelData}`)
-    return { auth: `${this.#appId}:${hex}`, channel_data: channelData }
+    return { auth: `${this.#appKey}:${hex}`, channel_data: channelData }
   }
 
   async #signHex(text: string) {
@@ -205,19 +229,25 @@ export class PushClient {
 
   // HMAC-SHA256 with the app secret.
   async #sign(text: string) {
-    this.#key ??= crypto.subtle.importKey(
-      'raw',
-      encoder.encode(this.#appSecret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign'],
-    )
+    // A failed import is not kept: the next call tries again.
+    this.#key ??= crypto.subtle
+      .importKey(
+        'raw',
+        encoder.encode(this.#appSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+      )
+      .catch((error: unknown) => {
+        this.#key = undefined
+        throw error
+      })
     return new Uint8Array(
       await crypto.subtle.sign('HMAC', await this.#key, encoder.encode(text)),
     )
   }
 
-  // One event → { eventId }; an array of 1–100 → { eventIds } in the same order (http-api.md → Publish an event).
+  /** One event → `{ eventId }`; an array of 1–100 → `{ eventIds }` in the same order. */
   publish(event: PublishEvent): Promise<Result<{ eventId: string }>>
   publish(
     events: ReadonlyArray<PublishEvent>,
@@ -235,9 +265,11 @@ export class PushClient {
     return this.#send('DELETE', this.#subscriberPath(topic, userId))
   }
 
-  // Call from your logout endpoint: the device stops getting the user's pushes even when the app
-  // could not tell us (offline, or an iOS token the app cannot delete). Pass the deviceId the app
-  // sent you (the client's deviceId).
+  /**
+   * Call from your logout endpoint: the device stops getting the user's pushes even when the app
+   * could not tell us (offline, or an iOS token the app cannot delete). Pass the deviceId the app
+   * sent you (the client's deviceId).
+   */
   async removeDevice(userId: string, deviceId: string): Promise<ErrorResult> {
     // An empty id would make this the path that removes every device.
     if (!deviceId) {
@@ -249,7 +281,7 @@ export class PushClient {
     )
   }
 
-  // "Log out everywhere": every device of the user stops getting pushes.
+  /** "Log out everywhere": every device of the user stops getting pushes. */
   removeAllDevices(userId: string): Promise<ErrorResult> {
     return this.#send('DELETE', this.#devicesPath(userId))
   }
@@ -273,9 +305,10 @@ export class PushClient {
     path: string,
     body?: string,
   ): Promise<Result<T>> {
+    let response: Response
     try {
-      const response = await fetch(
-        `${this.#baseUrl}/v1/apps/${this.#appId}${path}`,
+      response = await fetch(
+        `${this.#baseUrl}/v1/apps/${encodeURIComponent(this.#appId)}${path}`,
         {
           method,
           headers: {
@@ -283,20 +316,9 @@ export class PushClient {
             'Content-Type': 'application/json',
           },
           body,
+          signal: AbortSignal.timeout(this.#timeout),
         },
       )
-      if (!response.ok) {
-        return failed(await responseError(response))
-      }
-      // 204 has no body: its data is null. Others are { data, meta } (http-api.md → Publish an event).
-      const json: unknown =
-        response.status === 204 ? null : await response.json()
-      const data =
-        typeof json === 'object' && json !== null && 'data' in json
-          ? json.data
-          : null
-      // SAFETY: the response shape is the API's contract (start.md); the SDK does not re-validate it.
-      return ok(data as T)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       return failed({
@@ -306,5 +328,28 @@ export class PushClient {
         errors: [{ code: 'network', message }],
       })
     }
+    if (!response.ok) {
+      return failed(await responseError(response))
+    }
+    // 204 has no body: its data is null. Others are { data, meta } (http-api.md → Publish an event).
+    if (response.status === 204) {
+      // SAFETY: only the 204 endpoints (#send) take T = null.
+      return ok(null as T)
+    }
+    const json: unknown = await response.json().catch(() => undefined)
+    if (typeof json !== 'object' || json === null || !('data' in json)) {
+      // Accepted, but the answer is not the API's (a proxy's page): not a network error, since
+      // retrying could send the event twice.
+      const code = 'invalid_response'
+      const message = `HTTP ${response.status} without the API's JSON body`
+      return failed({
+        status: response.status,
+        code,
+        message,
+        errors: [{ code, message }],
+      })
+    }
+    // SAFETY: the response shape is the API's contract (start.md); the SDK does not re-validate it.
+    return ok(json.data as T)
   }
 }
