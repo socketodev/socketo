@@ -67,7 +67,7 @@ app.post('/pusher/user-auth', requireLogin, async (req, res) => {
 
 ## Publish
 
-`to` is a user or a topic: `{ userId: 'u_123' }` or `{ topic: 'streamer:42' }`. Leave out `push` for events that only matter while the app is open. An event is at most 4 KB: for long content, send an id and let the app load the rest. All fields are in the [HTTP API](https://socketo.dev/docs/http-api#publish-an-event).
+`to` is a user or a topic: `{ userId: 'u_123' }` or `{ topic: 'streamer-42' }`. Leave out `push` for events that only matter while the app is open. An event is at most 4 KB: for long content, send an id and let the app load the rest. All fields are in the [HTTP API](https://socketo.dev/docs/http-api#publish-an-event).
 
 Pass an array to publish up to 100 events in one request:
 
@@ -97,8 +97,8 @@ return push.authorizeChannel(socketId, channel, {
 ## Topics
 
 ```ts
-await push.subscribe('streamer:42', 'u_123')
-await push.unsubscribe('streamer:42', 'u_123')
+await push.subscribe('streamer-42', 'u_123')
+await push.unsubscribe('streamer-42', 'u_123')
 ```
 
 ## Log out

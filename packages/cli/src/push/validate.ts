@@ -7,7 +7,8 @@ import type { Json, JsonObject } from './json.ts'
 type Path = ReadonlyArray<string | number>
 
 export const USER_ID = { min: 1, max: 128 }
-export const TOPIC = /^[\w.:-]{1,128}$/
+// Pusher's channel name characters: a topic is also the channel of its name.
+export const TOPIC = /^[\w=@,.;-]{1,128}$/
 export const NAME = /^[A-Za-z0-9_.:-]{1,64}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
