@@ -99,6 +99,7 @@ const REGISTER_EVERY_MS = 24 * 60 * 60 * 1000
 // Ask for a new token this long before it expires.
 const TOKEN_MARGIN_MS = 60_000
 const SEEN_KEY = 'socketo:seen'
+// Followed by the server and app: a device registered with one is unknown to another.
 const DEVICE_KEY = 'socketo:device'
 
 interface StoredDevice {
@@ -182,6 +183,7 @@ function systemData(message: JsonObject): JsonObject {
 export class CoreClient {
   readonly #options: ClientOptions
   readonly #baseUrl: string
+  readonly #deviceKey: string
   readonly #handlers = new Map<string, Set<Handler>>()
   readonly #seen = new Map<string, number>()
   readonly #opened = new Set<string>()
@@ -211,6 +213,7 @@ export class CoreClient {
     this.#options = options
     this.#foreground = options.foreground ?? true
     this.#baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, '')
+    this.#deviceKey = `${DEVICE_KEY}:${this.#baseUrl}:${options.appId}`
     void this.#load().then(() => this.#connectIfWanted())
   }
 
@@ -423,7 +426,7 @@ export class CoreClient {
       return false
     }
     this.#device = undefined
-    await this.#options.storage.removeItem(DEVICE_KEY)
+    await this.#options.storage.removeItem(this.#deviceKey)
     return true
   }
 
@@ -437,7 +440,7 @@ export class CoreClient {
       await this.#load()
       const deviceId = this.#device?.deviceId
       this.#device = undefined
-      await this.#options.storage.removeItem(DEVICE_KEY)
+      await this.#options.storage.removeItem(this.#deviceKey)
       if (deviceId === undefined) {
         return true
       }
@@ -472,7 +475,7 @@ export class CoreClient {
     // An unreadable store starts with an empty dedupe set.
     this.#loaded ??= Promise.all([
       this.#options.storage.getItem(SEEN_KEY),
-      this.#options.storage.getItem(DEVICE_KEY),
+      this.#options.storage.getItem(this.#deviceKey),
     ])
       .then(([seen, device]) => {
         this.#device = parseStoredDevice(device)
@@ -491,7 +494,7 @@ export class CoreClient {
 
   async #saveDevice(device: StoredDevice) {
     this.#device = device
-    await this.#options.storage.setItem(DEVICE_KEY, JSON.stringify(device))
+    await this.#options.storage.setItem(this.#deviceKey, JSON.stringify(device))
   }
 
   // Written only on backgrounding and logout (start.md → Worth adding).
