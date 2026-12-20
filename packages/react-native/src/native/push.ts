@@ -78,9 +78,17 @@ function pushData(notification: Notification) {
   const { content, trigger } = notification.request
   const isPush =
     trigger !== null && 'type' in trigger && trigger.type === 'push'
-  const raw = isPush
-    ? (trigger.remoteMessage?.data ?? trigger.payload ?? {})
-    : (content.data ?? {})
+  const fromTrigger = isPush
+    ? (trigger.remoteMessage?.data ?? trigger.payload)
+    : undefined
+  // A tap on a notification the system showed (Android, app in the background) carries the data in
+  // content.data, with no remoteMessage.
+  const raw =
+    fromTrigger !== undefined &&
+    fromTrigger !== null &&
+    'eventId' in fromTrigger
+      ? fromTrigger
+      : (content.data ?? {})
   return {
     eventId: stringValue(raw.eventId),
     event: stringValue(raw.event),
