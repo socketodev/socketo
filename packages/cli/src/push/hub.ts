@@ -1,18 +1,15 @@
 // Sockets and delivery (start.md): Pusher's protocol 7 on /v1/apps/{appId}/ws, signed in by our
 // user token. A user with a connected socket gets the event on their user channel and no push on
 // any device, unless the push says always; a user without one gets a push on every device,
-// captured here instead of sent.
-// shortcut: the push app has its own core namespace, apart from the Pusher side's app (another
-// key and secret by default), so a socket on /app/{key} does not get /v1 publishes, nor a topic's
-// or a channel's; our SDKs' channels, on /v1/apps/{appId}/ws, do. Join them if a customer needs
-// pusher-js against the local server.
+// captured here instead of sent. The sockets share the Pusher side's namespace, as on the cloud:
+// a user signed in on /app/{key} by pusher:signin gets the same events.
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 
+import type { RealtimeNamespace } from '@socketo/core'
 import {
-  RealtimeNamespace,
   createErrorMessage,
   createHandshakeMessage,
   serializeMessage,
@@ -77,15 +74,10 @@ export class Hub {
   readonly #namespace: RealtimeNamespace
   readonly pushes: Array<CapturedPush> = []
 
-  constructor(app: App, state: State) {
+  constructor(app: App, state: State, namespace: RealtimeNamespace) {
     this.#app = app
     this.#state = state
-    this.#namespace = new RealtimeNamespace({
-      key: app.appId,
-      secret: app.secret,
-      // Locally on: the cloud's apps turn them on in their settings.
-      enableClientEvents: true,
-    })
+    this.#namespace = namespace
   }
 
   // GET /v1/apps/{appId}/ws?protocol=7&token= (start.md → Connect). A refusal is an accepted socket

@@ -49,9 +49,12 @@ export interface ServerOptions {
   webhookUrl?: string
   webhookEvents?: string[]
   webhooks?: WebhookEndpointConfig[]
-  // The app of Socketo's push API, served on the same port.
-  push?: PushApp
 }
+
+// One app, as on the cloud: its id is its Pusher key unless one is given, and Socketo's push API
+// on the same port serves it too.
+export const DEFAULT_APP_ID = 'app_local'
+export const DEFAULT_APP_SECRET = 'sk_local_dev'
 
 type HonoEnv = {
   Variables: {
@@ -152,13 +155,13 @@ export class SocketoServer {
   constructor(options: ServerOptions = {}) {
     this.port = options.port ?? 8787
     this.host = options.host || '0.0.0.0'
-    this.appKey = options.appKey || 'local'
-    this.appId = options.appId || this.appKey
-    this.appSecret = options.appSecret || this.appKey
+    this.appId = options.appId || options.appKey || DEFAULT_APP_ID
+    this.appKey = options.appKey || this.appId
+    this.appSecret = options.appSecret || DEFAULT_APP_SECRET
     this.webhookUrl = options.webhookUrl
     this.verbose = options.verbose ?? false
     this.logger = options.logger ?? console.log
-    this.push = options.push ?? { appId: 'app_local', secret: 'sk_local_dev' }
+    this.push = { appId: this.appId, secret: this.appSecret }
 
     if (options.webhooks) {
       this.webhooks = [...options.webhooks]
@@ -181,7 +184,7 @@ export class SocketoServer {
 
     const policy: AppPolicy = {
       key: this.appKey,
-      secret: this.appSecret || this.appKey,
+      secret: this.appSecret,
       enableClientEvents: options.enableClientEvents ?? true,
     }
 
@@ -258,7 +261,7 @@ export class SocketoServer {
   createApp(): Hono<HonoEnv> {
     const app = new Hono<HonoEnv>()
     const appKey = this.appKey
-    const secret = this.appSecret || appKey
+    const secret = this.appSecret
 
     app.use('*', cors())
 
@@ -602,7 +605,7 @@ export class SocketoServer {
     const app = this.createApp()
     const appKey = this.appKey
 
-    const push = createPushServer(this.push)
+    const push = createPushServer(this.push, this.namespace)
     const pusher = getRequestListener(app.fetch)
     const httpServer = createHttpServer((request, response) =>
       push.owns(request.url)

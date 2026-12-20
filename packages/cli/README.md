@@ -14,7 +14,7 @@ Server listens at `ws://localhost:8787` (zero config).
 
 ## Push API
 
-The same server, on the same port, also runs Socketo's push API: the HTTP API under `/v1/apps/app_local` and the WebSocket at `/v1/apps/app_local/ws`, with the secret `sk_local_dev` (`--app-id` and `--app-secret` change both protocols' values). Notifications are printed and kept in memory, never sent; `GET /local/pushes?eventId=` returns them. How to use it from an app: [Local server](https://socketo.dev/docs/local-server).
+The same server, on the same port, also runs Socketo's push API for the same app: the HTTP API under `/v1/apps/app_local` and the WebSocket at `/v1/apps/app_local/ws`, with the secret `sk_local_dev`. A user signed in with `pusher:signin` on `/app/app_local` gets the events published to them there, and a topic's or a channel's. Notifications are printed and kept in memory, never sent; `GET /local/pushes?eventId=` returns them. How to use it from an app: [Local server](https://socketo.dev/docs/local-server).
 
 ## Usage
 
@@ -35,9 +35,9 @@ Commands:
 Options:
   -p, --port <port>            Port (default: 8787)
   -H, --host <host>            Host address to bind (default: localhost)
-  -i, --app-id <id>            App ID (Pusher default: matches app-key; push: app_local)
-  -k, --app-key <key>          Pusher App Key (default: local)
-  -s, --app-secret <secret>    App Secret (Pusher default: app-key; push: sk_local_dev)
+  -i, --app-id <id>            App ID (default: app_local)
+  -k, --app-key <key>          Pusher App Key (default: the app ID)
+  -s, --app-secret <secret>    App Secret (default: sk_local_dev)
   -w, --webhook <url>          Outbound webhook target URL
   --webhook-events <events>    Comma-separated webhook event types
   -v, --verbose                Log detailed event payloads and socket activity
@@ -52,20 +52,20 @@ Options:
 
 You can also configure default credentials and webhooks via environment variables:
 
-| Variable                 | Description                             | Default                                                 |
-| ------------------------ | --------------------------------------- | ------------------------------------------------------- |
-| `SOCKETO_APP_ID`         | App ID                                  | Pusher: matches `SOCKETO_APP_KEY`; push: `app_local`    |
-| `SOCKETO_APP_KEY`        | Pusher App Key                          | `local`                                                 |
-| `SOCKETO_APP_SECRET`     | App Secret                              | Pusher: matches `SOCKETO_APP_KEY`; push: `sk_local_dev` |
-| `SOCKETO_WEBHOOK_URL`    | Webhook URL for outbound event delivery | _(none)_                                                |
-| `SOCKETO_WEBHOOK_EVENTS` | Comma-separated event types to dispatch | All events                                              |
+| Variable                 | Description                             | Default        |
+| ------------------------ | --------------------------------------- | -------------- |
+| `SOCKETO_APP_ID`         | App ID                                  | `app_local`    |
+| `SOCKETO_APP_KEY`        | Pusher App Key                          | The app ID     |
+| `SOCKETO_APP_SECRET`     | App Secret                              | `sk_local_dev` |
+| `SOCKETO_WEBHOOK_URL`    | Webhook URL for outbound event delivery | _(none)_       |
+| `SOCKETO_WEBHOOK_EVENTS` | Comma-separated event types to dispatch | All events     |
 
 ### Client SDK
 
 ```ts
 import Pusher from 'pusher-js'
 
-const pusher = new Pusher('local', {
+const pusher = new Pusher('app_local', {
   wsHost: 'localhost',
   wsPort: 8787,
   forceTLS: false,
@@ -80,9 +80,9 @@ const pusher = new Pusher('local', {
 import Pusher from 'pusher'
 
 const server = new Pusher({
-  appId: 'local',
-  key: 'local',
-  secret: 'local',
+  appId: 'app_local',
+  key: 'app_local',
+  secret: 'sk_local_dev',
   host: 'localhost:8787',
   useTLS: false,
 })

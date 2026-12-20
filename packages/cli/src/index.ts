@@ -5,13 +5,11 @@ import { parseArgs } from 'node:util'
 import type { JsonValue } from '@socketo/core'
 import { isStringValue, signRestRequest } from '@socketo/core'
 
-import type { PushApp } from './push/server.ts'
 import { startInteractiveRepl } from './repl.js'
-import { SocketoServer } from './worker.js'
+import { DEFAULT_APP_ID, DEFAULT_APP_SECRET, SocketoServer } from './worker.js'
 
 const DEFAULT_PORT = 8787
 const DEFAULT_HOST = 'localhost'
-const DEFAULT_APP_KEY = 'local'
 
 interface AuthResponse {
   auth: string
@@ -69,9 +67,9 @@ Commands:
 Options:
   -p, --port <port>                 Port number (default: ${DEFAULT_PORT})
   -H, --host <host>                 Host address to bind (default: ${DEFAULT_HOST})
-  -i, --app-id <id>                 App ID (Pusher default: matches app-key; push: app_local)
-  -k, --app-key <key>               Pusher App Key (default: ${DEFAULT_APP_KEY})
-  -s, --app-secret <secret>         App Secret (Pusher default: app-key; push: sk_local_dev)
+  -i, --app-id <id>                 App ID (default: ${DEFAULT_APP_ID})
+  -k, --app-key <key>               Pusher App Key (default: the app ID)
+  -s, --app-secret <secret>         App Secret (default: ${DEFAULT_APP_SECRET})
   -w, --webhook <url>               Outbound webhook target URL
   --webhook-events <events>         Comma-separated webhook event types
   -v, --verbose                     Log detailed event payloads and socket activity
@@ -133,12 +131,10 @@ async function cmdStart(
   appSecret: string,
   enableClientEvents: boolean,
   verbose: boolean,
-  push: PushApp,
   webhookUrl?: string,
   webhookEvents?: string[],
 ) {
   const server = new SocketoServer({
-    push,
     port,
     host,
     appId,
@@ -525,7 +521,12 @@ async function cmdTerminate(
   }
 }
 
-function cmdGenerate(host: string, port: number, appKey: string) {
+function cmdGenerate(
+  host: string,
+  port: number,
+  app: { appId: string; appKey: string; appSecret: string },
+) {
+  const { appId, appKey, appSecret } = app
   const displayHost = host === '0.0.0.0' ? 'localhost' : host
   console.log(`
 // ── Client (pusher-js) ──
@@ -551,9 +552,9 @@ pusher.connection.bind('connected', () => {
 import Pusher from 'pusher'
 
 const server = new Pusher({
-  appId: '${appKey}',
+  appId: '${appId}',
   key: '${appKey}',
-  secret: '${appKey}',
+  secret: '${appSecret}',
   host: '${displayHost}:${port}',
   useTLS: false,
 })
@@ -593,24 +594,15 @@ const host = isStringValue(parsed.values.host)
 const port = isStringValue(parsed.values.port)
   ? parseInt(parsed.values.port, 10)
   : DEFAULT_PORT
-const appKey = isStringValue(parsed.values['app-key'])
-  ? parsed.values['app-key']
-  : process.env.SOCKETO_APP_KEY || DEFAULT_APP_KEY
 const appId = isStringValue(parsed.values['app-id'])
   ? parsed.values['app-id']
-  : process.env.SOCKETO_APP_ID || appKey
+  : process.env.SOCKETO_APP_ID || DEFAULT_APP_ID
+const appKey = isStringValue(parsed.values['app-key'])
+  ? parsed.values['app-key']
+  : process.env.SOCKETO_APP_KEY || appId
 const appSecret = isStringValue(parsed.values['app-secret'])
   ? parsed.values['app-secret']
-  : process.env.SOCKETO_APP_SECRET || appKey
-// The push API's app: the same id and secret when given, else its own documented defaults.
-const pushApp: PushApp = {
-  appId: isStringValue(parsed.values['app-id'])
-    ? parsed.values['app-id']
-    : process.env.SOCKETO_APP_ID || 'app_local',
-  secret: isStringValue(parsed.values['app-secret'])
-    ? parsed.values['app-secret']
-    : process.env.SOCKETO_APP_SECRET || 'sk_local_dev',
-}
+  : process.env.SOCKETO_APP_SECRET || DEFAULT_APP_SECRET
 const webhookUrl = isStringValue(parsed.values.webhook)
   ? parsed.values.webhook
   : isStringValue(parsed.values['webhook-url'])
@@ -667,7 +659,6 @@ switch (command) {
       appSecret,
       enableClientEvents,
       verbose,
-      pushApp,
       webhookUrl,
       webhookEvents,
     )
@@ -708,7 +699,7 @@ switch (command) {
     await cmdTerminate(parsed.positionals[1], host, port, appKey, appSecret)
     break
   case 'generate':
-    cmdGenerate(host, port, appKey)
+    cmdGenerate(host, port, { appId, appKey, appSecret })
     break
   default:
     console.error(`Error: Unknown command '${command}'`)

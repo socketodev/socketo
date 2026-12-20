@@ -5,6 +5,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 
+import type { RealtimeNamespace } from '@socketo/core'
+
 import { handleHttp } from './http.ts'
 import type { App } from './http.ts'
 import { Hub } from './hub.ts'
@@ -20,9 +22,13 @@ export interface PushServer {
   readonly upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => void
 }
 
-export function createPushServer(app: App): PushServer {
+// namespace: the Pusher side's, so a socket on either path gets the app's publishes.
+export function createPushServer(
+  app: App,
+  namespace: RealtimeNamespace,
+): PushServer {
   const state = new State()
-  const hub = new Hub(app, state)
+  const hub = new Hub(app, state, namespace)
   return {
     owns: (url) => /^\/(v1|local)\//.test(url ?? '/'),
     request: handleHttp(apiRoutes(state, hub), app),
