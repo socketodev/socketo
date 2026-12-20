@@ -35,8 +35,14 @@ export function parseMessage(message: string): IncomingMessage {
   }
 }
 
+// Pusher's protocol sends these two with `data` as an object; every other event's `data` is a
+// JSON string.
+const OBJECT_DATA_EVENTS = new Set(['pusher:error', 'pusher:signin_success'])
+
 export function serializeMessage(message: OutgoingMessage): string {
-  const data = stringValue(message.data) ?? JSON.stringify(message.data ?? {})
+  const data = OBJECT_DATA_EVENTS.has(message.event)
+    ? (message.data ?? {})
+    : (stringValue(message.data) ?? JSON.stringify(message.data ?? {}))
 
   return JSON.stringify({ ...message, data })
 }

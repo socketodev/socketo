@@ -155,9 +155,12 @@ function parseEvent(message: JsonObject): PushEvent | undefined {
   return push === undefined ? base : { ...base, push }
 }
 
-// The object in a system message's `data` (protocol 7 sends it as JSON text).
+// A pusher: event's data: a JSON string, or an object (pusher:error, pusher:signin_success).
 function systemData(message: JsonObject): JsonObject {
-  const data = parseJson(stringField(message, 'data') ?? '')
+  const raw = message.data
+  const data = isRecord(raw)
+    ? raw
+    : parseJson(stringField(message, 'data') ?? '')
   return isRecord(data) ? data : {}
 }
 
