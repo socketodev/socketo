@@ -98,7 +98,7 @@ const DEDUPE_MAX = 5000
 const REGISTER_EVERY_MS = 24 * 60 * 60 * 1000
 // Ask for a new token this long before it expires.
 const TOKEN_MARGIN_MS = 60_000
-// A receipt on the socket, as POST /receipts takes it (start.md → Worth adding).
+// A receipt on the socket, as POST /receipts takes it (start.md → Recommended).
 const OPENED_EVENT = 'socketo:opened'
 // How long a receipt waits for the socket before it goes by HTTP.
 const OPENED_WAIT_MS = 5000
@@ -337,7 +337,7 @@ export class CoreClient {
     return pushEvent
   }
 
-  // The user opened a notification (start.md → Worth adding). Reported once per eventId: on the
+  // The user opened a notification (start.md → Recommended). Reported once per eventId: on the
   // socket when it is up; a tap usually opens the app before it is, so the receipt waits for it up
   // to OPENED_WAIT_MS, then goes by POST /receipts. Without a socket to wait for (realtime: false,
   // after logout, or waitForSocket false: a button that leaves the app in the background), by
@@ -550,7 +550,7 @@ export class CoreClient {
     await this.#options.storage.setItem(this.#deviceKey, JSON.stringify(device))
   }
 
-  // Written only on backgrounding and logout (start.md → Worth adding).
+  // Written only on backgrounding and logout (start.md → Recommended).
   async #saveSeen() {
     // Not before the stored set is read: saving the empty one would lose it.
     await this.#load()
@@ -752,7 +752,7 @@ export class CoreClient {
       socket.send(PING)
       clearTimeout(this.#pongTimer)
       // No pong: the connection is dead even if no close came. Close it, so the server stops
-      // counting it, and reconnect at once (start.md → Worth adding).
+      // counting it, and reconnect at once (start.md → Recommended).
       this.#pongTimer = setTimeout(() => {
         this.#drop(socket)
         socket.close(1000)

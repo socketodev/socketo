@@ -65,7 +65,7 @@ export interface CapturedPush {
 
 const MAX_RECEIPTS = 100
 
-// The event ids of a socketo:opened message, the socket's POST /receipts (start.md → Worth adding);
+// The event ids of a socketo:opened message, the socket's POST /receipts (start.md → Recommended);
 // undefined for any other message. A malformed one is dropped, as on Socketo.
 function openedEventIds(text: string): ReadonlyArray<string> | undefined {
   let message: Json
