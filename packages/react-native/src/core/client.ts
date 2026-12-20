@@ -31,8 +31,20 @@ export interface PushEvent {
   readonly push?: PushContent
 }
 
+// network: no response; http: a refused request; token: tokenProvider threw; error_N: a
+// pusher:error with code N; close_N: the server refused the connection with N; push_token: the
+// RN layer could not delete the native token.
+export type ClientErrorCode =
+  | 'network'
+  | 'http'
+  | 'token'
+  | 'error'
+  | 'push_token'
+  | `error_${number}`
+  | `close_${number}`
+
 export interface ClientError {
-  readonly code: string
+  readonly code: ClientErrorCode
   readonly message: string
 }
 
@@ -65,6 +77,9 @@ export interface ClientOptions {
   readonly channelAuthorizer?: ChannelAuthorizer
   readonly onStateChange?: (state: ConnectionState) => void
   readonly onError?: (error: ClientError) => void
+  // Whether the app is in the foreground at creation; false for a launch in the background, so no
+  // socket opens until setAppState('active'). Defaults to true.
+  readonly foreground?: boolean
 }
 
 type Handler = (event: PushEvent) => void
@@ -176,9 +191,13 @@ export class CoreClient {
   #token: { readonly value: string; readonly expiresAt: number } | undefined
   // Until logout: the client then never reconnects; create a new one for the next user.
   #started = true
-  #foreground = true
+  #foreground: boolean
   #online = true
+  // While #connect waits for a token, so a second call does not open a second socket.
+  #connecting = false
   #attempt = 0
+  // Device requests, one at a time: two registrations at once would each create a device.
+  #deviceWork: Promise<unknown> = Promise.resolve()
   #timers = new Set<ReturnType<typeof setTimeout>>()
   #pingTimer: ReturnType<typeof setInterval> | undefined
   #pongTimer: ReturnType<typeof setTimeout> | undefined
@@ -190,6 +209,7 @@ export class CoreClient {
   // the network (setAppState, networkChanged); there is no connect or disconnect.
   constructor(options: ClientOptions) {
     this.#options = options
+    this.#foreground = options.foreground ?? true
     this.#baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, '')
     void this.#load().then(() => this.#connectIfWanted())
   }
@@ -245,6 +265,10 @@ export class CoreClient {
   async setAppState(state: 'active' | 'background') {
     if (state === 'active') {
       this.#foreground = true
+      // A refusal such as 4004 or 4010 is tried again when the app is next opened (start.md → Close codes).
+      if (this.#state === 'stopped') {
+        this.#setState('idle')
+      }
       this.#connectIfWanted()
       return
     }
@@ -262,10 +286,12 @@ export class CoreClient {
     this.#connectIfWanted()
   }
 
+  // Returns a function that removes the handler, as off does.
   on(event: string, handler: Handler) {
     const handlers = this.#handlers.get(event) ?? new Set()
     handlers.add(handler)
     this.#handlers.set(event, handlers)
+    return () => this.off(event, handler)
   }
 
   off(event: string, handler: Handler) {
@@ -318,7 +344,11 @@ export class CoreClient {
   // Registers the native push token (start.md → Register the device): the first call creates the device and gets
   // its deviceId, later ones only send a new token. Skipped when nothing changed in the last 24
   // hours; resolves to whether a request was made and succeeded.
-  async registerDevice(device: DeviceToken) {
+  registerDevice(device: DeviceToken) {
+    return this.#serial(() => this.#register(device))
+  }
+
+  async #register(device: DeviceToken) {
     await this.#load()
     const record = {
       token: device.token,
@@ -375,7 +405,11 @@ export class CoreClient {
 
   // The user turned notifications off: the device gets no more pushes, the socket stays. Resolves to
   // whether it worked; after a failure the device is kept, so the call can be repeated.
-  async unregisterDevice() {
+  unregisterDevice() {
+    return this.#serial(() => this.#unregister())
+  }
+
+  async #unregister() {
     await this.#load()
     if (this.#device === undefined) {
       return true
@@ -394,22 +428,33 @@ export class CoreClient {
   }
 
   // The device stops getting this user's pushes and the socket closes for good. Resolves to whether
-  // the device was unregistered; the RN layer also deletes an FCM token.
+  // the device was unregistered (when not, send its deviceId to your backend later); the RN layer
+  // also deletes an FCM token. The socket closes first, so no event of this user arrives meanwhile.
   async logout() {
-    await this.#load()
-    const deviceId = this.#device?.deviceId
-    this.#device = undefined
-    await this.#options.storage.removeItem(DEVICE_KEY)
-    const removed =
-      deviceId === undefined
-        ? undefined
-        : await this.#http('DELETE', `/devices/${deviceId}`)
-    this.#httpError('DELETE /devices', removed)
     this.#started = false
     this.#close(1000)
+    const removed = await this.#serial(async () => {
+      await this.#load()
+      const deviceId = this.#device?.deviceId
+      this.#device = undefined
+      await this.#options.storage.removeItem(DEVICE_KEY)
+      if (deviceId === undefined) {
+        return true
+      }
+      const response = await this.#http('DELETE', `/devices/${deviceId}`)
+      this.#httpError('DELETE /devices', response)
+      return response?.ok === true
+    })
     this.#token = undefined
     await this.#saveSeen()
-    return deviceId === undefined || removed?.ok === true
+    return removed
+  }
+
+  // Runs device work after the work before it, whether that succeeded or not.
+  #serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.#deviceWork.then(work, work)
+    this.#deviceWork = run.catch(() => undefined)
+    return run
   }
 
   #setState(state: ConnectionState) {
@@ -419,7 +464,7 @@ export class CoreClient {
     }
   }
 
-  #error(code: string, message: string) {
+  #error(code: ClientErrorCode, message: string) {
     this.#options.onError?.({ code, message })
   }
 
@@ -451,6 +496,8 @@ export class CoreClient {
 
   // Written only on backgrounding and logout (start.md → Worth adding).
   async #saveSeen() {
+    // Not before the stored set is read: saving the empty one would lose it.
+    await this.#load()
     this.#pruneSeen()
     await this.#options.storage.setItem(
       SEEN_KEY,
@@ -549,6 +596,10 @@ export class CoreClient {
   }
 
   async #connect(freshToken: boolean) {
+    if (this.#connecting) {
+      return
+    }
+    this.#connecting = true
     this.#setState('connecting')
     let token: string
     try {
@@ -560,8 +611,14 @@ export class CoreClient {
       )
       this.#backoff()
       return
+    } finally {
+      this.#connecting = false
     }
     if (!this.#wanted() || this.#socket !== undefined) {
+      // Not wanted anymore (background, offline, logout) while the token came.
+      if (this.#socket === undefined) {
+        this.#setState('idle')
+      }
       return
     }
     const url = `${this.#baseUrl.replace(/^http/, 'ws')}/v1/apps/${this.#options.appId}/ws?protocol=7&token=${encodeURIComponent(token)}`
@@ -637,10 +694,13 @@ export class CoreClient {
     this.#pingTimer = setInterval(() => {
       socket.send(PING)
       clearTimeout(this.#pongTimer)
-      // No pong: the connection is dead even if no close came (start.md → Worth adding).
+      // No pong: the connection is dead even if no close came. Close it, so the server stops
+      // counting it, and reconnect at once (start.md → Worth adding).
       this.#pongTimer = setTimeout(() => {
         this.#drop(socket)
-        this.#backoff()
+        socket.close(1000)
+        this.#attempt = 0
+        this.#connectIfWanted()
       }, PONG_TIMEOUT_MS)
     }, intervalMs)
   }

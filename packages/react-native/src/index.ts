@@ -1,5 +1,6 @@
 export type {
   ClientError,
+  ClientErrorCode,
   ClientOptions,
   ConnectionState,
   DeviceToken,

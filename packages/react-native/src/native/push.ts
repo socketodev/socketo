@@ -103,8 +103,20 @@ export function createPushClient(options: PushClientOptions) {
     channelAuthorizer: options.channelAuthorizer,
     onStateChange: options.onStateChange,
     onError: options.onError,
+    // A launch in the background (a headless start, a button that does not open the app) opens no
+    // socket: the server would hold back the user's pushes for a socket the system soon freezes.
+    foreground: AppState.currentState !== 'background',
   })
+  const reportError = (error: unknown) =>
+    options.onError?.({
+      code: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    })
+  const openHandlers = new Set<Handler>()
   const actionHandlers = new Set<ActionHandler>()
+  // A tap that came before any handler was set (a cold start): given to the first one set.
+  let pendingOpen: PushEvent | undefined
+  let pendingAction: ActionEvent | undefined
   const subscriptions: Array<Subscription> = []
   let tokenListener: Subscription | undefined
   let network: string | undefined
@@ -114,20 +126,36 @@ export function createPushClient(options: PushClientOptions) {
     if (data.eventId === undefined) {
       return
     }
-    void client.reportOpened(data.eventId)
+    client.reportOpened(data.eventId).catch(reportError)
+    // Parsed even when the event already came on the socket: a tap is the user's, not a delivery.
     const event = await client.handlePushData(data)
     if (response.actionIdentifier === DEFAULT_ACTION_IDENTIFIER) {
+      if (event === undefined) {
+        return
+      }
+      if (openHandlers.size === 0) {
+        pendingOpen = event
+      }
+      for (const handler of openHandlers) {
+        handler(event)
+      }
       return
     }
     // iOS removes a notification when a button is tapped; Android leaves it to the app. After a
     // reply, Android 15+ keeps it anyway, with its buttons and the sent text.
-    void dismissNotificationAsync(response.notification.request.identifier)
+    dismissNotificationAsync(response.notification.request.identifier).catch(
+      reportError,
+    )
+    const action: ActionEvent = {
+      actionId: response.actionIdentifier,
+      event,
+      input: response.userText,
+    }
+    if (actionHandlers.size === 0) {
+      pendingAction = action
+    }
     for (const handler of actionHandlers) {
-      handler({
-        actionId: response.actionIdentifier,
-        event,
-        input: response.userText,
-      })
+      handler(action)
     }
   }
 
@@ -143,7 +171,7 @@ export function createPushClient(options: PushClientOptions) {
   subscriptions.push(
     AppState.addEventListener('change', (state) => {
       if (state === 'active' || state === 'background') {
-        void client.setAppState(state)
+        client.setAppState(state).catch(reportError)
       }
     }),
     // A changed network (Wi-Fi ↔ cellular, offline → online) reconnects at once.
@@ -158,19 +186,21 @@ export function createPushClient(options: PushClientOptions) {
     },
     // A push that arrived while the app was open but the socket was not (yet) ready.
     addNotificationReceivedListener((notification) => {
-      void client.handlePushData(pushData(notification))
+      client.handlePushData(pushData(notification)).catch(reportError)
     }),
     addNotificationResponseReceivedListener((response) => {
-      void handleResponse(response)
+      handleResponse(response).catch(reportError)
     }),
   )
-  // A tap that cold-started the app; resolves after the caller registered its handlers.
-  void getLastNotificationResponseAsync().then(async (last) => {
-    if (last !== null) {
-      await clearLastNotificationResponseAsync()
-      await handleResponse(last)
-    }
-  })
+  // A tap that cold-started the app; kept for onOpen or onAction if they are set later.
+  getLastNotificationResponseAsync()
+    .then(async (last) => {
+      if (last !== null) {
+        await clearLastNotificationResponseAsync()
+        await handleResponse(last)
+      }
+    })
+    .catch(reportError)
 
   return {
     client,
@@ -180,8 +210,9 @@ export function createPushClient(options: PushClientOptions) {
       return client.deviceId
     },
 
+    // Returns a function that removes the handler.
     on(event: string, handler: Handler) {
-      client.on(event, handler)
+      return client.on(event, handler)
     },
 
     off(event: string, handler: Handler) {
@@ -212,7 +243,7 @@ export function createPushClient(options: PushClientOptions) {
       tokenListener?.remove()
       tokenListener = addPushTokenListener((token) => {
         if (typeof token.data === 'string') {
-          void register(token.data)
+          register(token.data).catch(reportError)
         }
       })
       return true
@@ -253,21 +284,43 @@ export function createPushClient(options: PushClientOptions) {
       )
     },
 
+    // Runs when the user taps a notification itself, with its event: navigate from here. Also for
+    // an event that already came on the socket, and for the tap that opened the app.
+    onOpen(handler: Handler) {
+      openHandlers.add(handler)
+      if (pendingOpen !== undefined) {
+        const event = pendingOpen
+        pendingOpen = undefined
+        handler(event)
+      }
+      return () => {
+        openHandlers.delete(handler)
+      }
+    },
+
     // Runs when the user taps an action button; call your own backend from here.
     onAction(handler: ActionHandler) {
       actionHandlers.add(handler)
-      return () => actionHandlers.delete(handler)
+      if (pendingAction !== undefined) {
+        const action = pendingAction
+        pendingAction = undefined
+        handler(action)
+      }
+      return () => {
+        actionHandlers.delete(handler)
+      }
     },
 
     // Call on logout: the device stops getting this user's pushes and the socket closes for good.
-    // Create a new instance for the next user.
+    // Create a new instance for the next user. Resolves to whether the device was removed; when
+    // not (offline), send its deviceId to your backend later.
     async logout() {
       for (const subscription of subscriptions.splice(0)) {
         subscription.remove()
       }
       tokenListener?.remove()
       tokenListener = undefined
-      await client.logout()
+      const removed = await client.logout()
       if (platform === 'android') {
         // Deletes the FCM token, so the next user gets a new one (start.md → Log out). It fails
         // offline and without Firebase; the user is logged out either way.
@@ -280,6 +333,7 @@ export function createPushClient(options: PushClientOptions) {
           })
         }
       }
+      return removed
     },
   }
 }
