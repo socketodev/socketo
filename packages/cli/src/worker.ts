@@ -22,7 +22,15 @@ import { cors } from 'hono/cors'
 
 import { createPushServer, type PushApp } from './push/server.ts'
 
+// Pusher's limits, so an event that passes here also passes on a hosted server.
 const BATCH_LIMIT = 10
+const CHANNEL_LIMIT = 100
+const MAX_DATA_BYTES = 10_240
+
+function dataTooLarge(data: JsonValue | undefined): boolean {
+  const text = isStringValue(data) ? data : JSON.stringify(data ?? {})
+  return Buffer.byteLength(text) > MAX_DATA_BYTES
+}
 
 type WsSocket = import('ws').WebSocket
 type WsServer = import('ws').WebSocketServer
@@ -354,6 +362,15 @@ export class SocketoServer {
       if (channels && channels.length === 0) {
         return c.json({ error: 'At least one channel must be specified' }, 400)
       }
+      if (chanList.length > CHANNEL_LIMIT) {
+        return c.json(
+          { error: `Cannot trigger on more than ${CHANNEL_LIMIT} channels` },
+          400,
+        )
+      }
+      if (dataTooLarge(data)) {
+        return c.json({ error: `Data is over ${MAX_DATA_BYTES} bytes` }, 400)
+      }
 
       const invalidAttr = invalidInfoAttribute(info)
       if (invalidAttr) {
@@ -425,6 +442,9 @@ export class SocketoServer {
             { error: `Invalid info attribute: ${invalidAttr}` },
             400,
           )
+        }
+        if (dataTooLarge(event.data)) {
+          return c.json({ error: `Data is over ${MAX_DATA_BYTES} bytes` }, 400)
         }
       }
 

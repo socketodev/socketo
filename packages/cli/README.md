@@ -2,7 +2,7 @@
 
 Local Pusher-compatible WebSocket server. Drop-in replacement for Pusher Channels during development — same protocol, zero config, no API key needed.
 
-Built on [Node.js](https://nodejs.org/) and [ws](https://github.com/websockets/ws) for native HTTP + WebSocket support with persistent in-memory state.
+Built on [Node.js](https://nodejs.org/) 22 or later, [ws](https://github.com/websockets/ws) and [Hono](https://hono.dev/), with in-memory state.
 
 ```bash
 npx @socketo/cli
@@ -35,9 +35,9 @@ Commands:
 Options:
   -p, --port <port>            Port (default: 8787)
   -H, --host <host>            Host address to bind (default: localhost)
-  -i, --app-id <id>            Pusher App ID (default: matches app-key)
+  -i, --app-id <id>            App ID (Pusher default: matches app-key; push: app_local)
   -k, --app-key <key>          Pusher App Key (default: local)
-  -s, --app-secret <secret>    Pusher App Secret for auth validation
+  -s, --app-secret <secret>    App Secret (Pusher default: app-key; push: sk_local_dev)
   -w, --webhook <url>          Outbound webhook target URL
   --webhook-events <events>    Comma-separated webhook event types
   -v, --verbose                Log detailed event payloads and socket activity
@@ -52,18 +52,18 @@ Options:
 
 You can also configure default credentials and webhooks via environment variables:
 
-| Variable                 | Description                             | Default                   |
-| ------------------------ | --------------------------------------- | ------------------------- |
-| `SOCKETO_APP_ID`         | Pusher App ID                           | Matches `SOCKETO_APP_KEY` |
-| `SOCKETO_APP_KEY`        | Pusher App Key                          | `local`                   |
-| `SOCKETO_APP_SECRET`     | Pusher App Secret                       | Matches `SOCKETO_APP_KEY` |
-| `SOCKETO_WEBHOOK_URL`    | Webhook URL for outbound event delivery | _(none)_                  |
-| `SOCKETO_WEBHOOK_EVENTS` | Comma-separated event types to dispatch | All events                |
+| Variable                 | Description                             | Default                                                 |
+| ------------------------ | --------------------------------------- | ------------------------------------------------------- |
+| `SOCKETO_APP_ID`         | App ID                                  | Pusher: matches `SOCKETO_APP_KEY`; push: `app_local`    |
+| `SOCKETO_APP_KEY`        | Pusher App Key                          | `local`                                                 |
+| `SOCKETO_APP_SECRET`     | App Secret                              | Pusher: matches `SOCKETO_APP_KEY`; push: `sk_local_dev` |
+| `SOCKETO_WEBHOOK_URL`    | Webhook URL for outbound event delivery | _(none)_                                                |
+| `SOCKETO_WEBHOOK_EVENTS` | Comma-separated event types to dispatch | All events                                              |
 
 ### Client SDK
 
 ```ts
-import PusherJS from 'pusher-js'
+import Pusher from 'pusher-js'
 
 const pusher = new Pusher('local', {
   wsHost: 'localhost',
@@ -203,7 +203,7 @@ socketo generate
 - Client events (`client-*`)
 - Ping / pong with activity timeout
 - User signin (`pusher:signin` / `pusher:signin_success`)
-- Auth signature validation (when `--app-secret` is set)
+- Auth signature validation (always; the secret defaults to the app key)
 
 **Presence Channels**
 
@@ -227,6 +227,8 @@ socketo generate
 
 Query params: `?filter_by_prefix=` and `?info=user_count,subscription_count`.
 
+As with Pusher, an event goes to at most 100 channels and carries at most 10 KB of data; past either, the trigger is refused with `400`.
+
 **State**
 
 Connection state survives indefinitely in-memory. Channels, members, and user data persist across requests.
@@ -237,7 +239,6 @@ All HTTP endpoints return `Access-Control-Allow-Origin: *`.
 
 ## Not Supported
 
-- Outbound webhooks
 - Encrypted channels (`private-encrypted-*`)
 - Cache channels (`cache-*`, `private-cache-*`, `presence-cache-*`)
 - Watchlist events

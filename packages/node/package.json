@@ -2,7 +2,7 @@
   "name": "@socketo/node",
   "version": "0.1.0",
   "private": true,
-  "description": "Server SDK for Socketo: user tokens, publish, topic subscriptions, FCM and APNs credentials",
+  "description": "Server SDK for Socketo: user tokens, publish, topic subscriptions and devices",
   "keywords": [
     "apns",
     "fcm",

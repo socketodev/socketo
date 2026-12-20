@@ -4,11 +4,15 @@ Pusher-compatible, serverless WebSockets for developers. Built on Cloudflare Dur
 
 ## Monorepo Overview
 
-| Package / App         | Path                                 | Description                                                                                                 |
-| --------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| **`@socketo/server`** | [`apps/server/`](./apps/server/)     | Self-hosted Cloudflare Worker server backed by `ServerDO` and `DatabaseDO` (SQLite)                         |
-| **`@socketo/cli`**    | [`packages/cli/`](./packages/cli/)   | Local standalone Pusher server + CLI tool for development (`npx @socketo/cli start`)                        |
-| **`@socketo/core`**   | [`packages/core/`](./packages/core/) | Shared Pusher Channels Protocol v7 state machine and authentication core (Node.js, Bun, Cloudflare Workers) |
+| Package / App               | Path                                                 | Description                                                                                                 |
+| --------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **`@socketo/server`**       | [`apps/server/`](./apps/server/)                     | Self-hosted Cloudflare Worker server backed by `ServerDO` and `DatabaseDO` (SQLite)                         |
+| **`@socketo/cli`**          | [`packages/cli/`](./packages/cli/)                   | Local standalone Pusher server + CLI tool for development (`npx @socketo/cli start`)                        |
+| **`@socketo/core`**         | [`packages/core/`](./packages/core/)                 | Shared Pusher Channels Protocol v7 state machine and authentication core (Node.js, Bun, Cloudflare Workers) |
+| **`@socketo/node`**         | [`packages/node/`](./packages/node/)                 | Server SDK for Socketo's push API: user tokens, publish, topics and devices                                 |
+| **`@socketo/react-native`** | [`packages/react-native/`](./packages/react-native/) | React Native and Expo SDK: live events and push notifications                                               |
+
+core, cli and server are licensed under GPL-3.0 ([LICENSE](./LICENSE)); the node and react-native SDKs under MIT (their own `LICENSE` files).
 
 ## Table of Contents
 
@@ -96,7 +100,7 @@ To receive real-time webhook notifications for channel lifecycle and client even
 | `events`     | JSON Array  | Events to subscribe to: `["channel_occupied", "channel_vacated", "member_added", "member_removed", "client_event"]` |
 | `is_enabled` | `1`         | `1` = active, `0` = disabled                                                                                        |
 
-> **Note:** Run `POST /migrate` again after deploying this version so the `webhook_endpoints` table is created. Changes to apps and webhooks via Data Studio take effect within 90 seconds (see Known Limitations).
+> **Note:** Changes to apps and webhooks via Data Studio take effect within 90 seconds (see Known Limitations).
 
 #### Webhook Request Format
 
@@ -105,6 +109,8 @@ Dispatched as HTTP `POST` with standard Pusher headers:
 - `Content-Type: application/json`
 - `X-Pusher-Key: <app_key>`
 - `X-Pusher-Signature: <hmac_sha256_hex(body, app_secret)>`
+
+Each event is sent in a request of its own. A request that fails is sent once more, 1 second later.
 
 Payload format:
 
@@ -346,3 +352,7 @@ After deployment, configure `ADMIN_API_TOKEN` and run the production migration s
 - **Channel Scope:** Only standard **public**, **private** (`private-*`), and **presence** (`presence-*`) channels are supported. Pusher Cache Channels (`cache-*`, `private-cache-*`, `presence-cache-*`) and End-to-End Encrypted Channels (`private-encrypted-*`) are not supported; subscription attempts are rejected with error code `4300`.
 
 - **User Watchlist:** Pusher user watchlist events (`pusher:watchlist`) for tracking online/offline status outside of presence channels are not supported.
+
+- **Subscription counting:** `pusher:subscription_count` events and the `subscription_count` webhook are not sent; `GET /apps/:id/channels/:name?info=subscription_count` returns the count.
+
+- **Connection limits:** as in Pusher's protocol, a connection holds at most 50 channels; a presence channel at most 100 members, with a `user_id` of at most 128 characters and `user_info` of at most 1 KB; client events carry at most 10 KB, 10 a second per connection (past that, error `4301`); a WebSocket frame over 32 KB is refused. A batch holds at most 10 events.
