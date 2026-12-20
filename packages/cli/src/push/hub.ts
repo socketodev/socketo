@@ -20,7 +20,8 @@ import type { WebSocket } from 'ws'
 import { verifyUserToken } from './auth.ts'
 import { decodeSegment } from './http.ts'
 import type { App } from './http.ts'
-import type { JsonObject } from './json.ts'
+import { isJsonObject, parseJson } from './json.ts'
+import type { Json, JsonObject } from './json.ts'
 import type { Publication } from './publish.ts'
 import type { Device, State } from './state.ts'
 
@@ -60,6 +61,30 @@ export interface CapturedPush {
   readonly platform: Device['platform']
   readonly provider: Device['provider']
   readonly sandbox: boolean
+}
+
+const MAX_RECEIPTS = 100
+
+// The event ids of a socketo:opened message, the socket's POST /receipts (start.md → Worth adding);
+// undefined for any other message. A malformed one is dropped, as on Socketo.
+function openedEventIds(text: string): ReadonlyArray<string> | undefined {
+  let message: Json
+  try {
+    message = parseJson(text)
+  } catch {
+    return undefined
+  }
+  if (!isJsonObject(message) || message.event !== 'socketo:opened') {
+    return undefined
+  }
+  const data = isJsonObject(message.data) ? message.data : {}
+  const { opened } = data
+  const valid =
+    Array.isArray(opened) &&
+    opened.length >= 1 &&
+    opened.length <= MAX_RECEIPTS &&
+    opened.every((id) => typeof id === 'string' && id !== '')
+  return valid ? opened.filter((id) => typeof id === 'string') : []
 }
 
 export class Hub {
@@ -148,7 +173,16 @@ export class Hub {
     })
     ws.on('message', (raw) => {
       client.heardAt = Date.now()
-      this.#namespace.receive(client.socketId, String(raw))
+      const text = String(raw)
+      const opened = openedEventIds(text)
+      if (opened !== undefined) {
+        if (opened.length > 0) {
+          // eslint-disable-next-line no-console -- the local server's log is its terminal
+          console.log(`opened ${opened.join(' ')} by ${userId}`)
+        }
+        return
+      }
+      this.#namespace.receive(client.socketId, text)
     })
     ws.on('close', () => {
       this.#clients.delete(client)

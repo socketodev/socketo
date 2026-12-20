@@ -98,6 +98,10 @@ const DEDUPE_MAX = 5000
 const REGISTER_EVERY_MS = 24 * 60 * 60 * 1000
 // Ask for a new token this long before it expires.
 const TOKEN_MARGIN_MS = 60_000
+// A receipt on the socket, as POST /receipts takes it (start.md → Worth adding).
+const OPENED_EVENT = 'socketo:opened'
+// How long a receipt waits for the socket before it goes by HTTP.
+const OPENED_WAIT_MS = 5000
 const SEEN_KEY = 'socketo:seen'
 // Followed by the server and app: a device registered with one is unknown to another.
 const DEVICE_KEY = 'socketo:device'
@@ -187,6 +191,9 @@ export class CoreClient {
   readonly #handlers = new Map<string, Set<Handler>>()
   readonly #seen = new Map<string, number>()
   readonly #opened = new Set<string>()
+  // Receipts waiting for the socket, and the timer that sends them by HTTP instead.
+  readonly #pendingOpened: Array<string> = []
+  #openedTimer: ReturnType<typeof setTimeout> | undefined
   #state: ConnectionState = 'idle'
   #socket: WebSocket | undefined
   #connectionId: string | undefined
@@ -328,20 +335,52 @@ export class CoreClient {
     return pushEvent
   }
 
-  // The user opened a notification (start.md → Worth adding). Reported once per eventId.
+  // The user opened a notification (start.md → Worth adding). Reported once per eventId: on the
+  // socket when it is up; a tap usually opens the app before it is, so the receipt waits for it up
+  // to OPENED_WAIT_MS, then goes by POST /receipts. Without a socket (realtime: false, after
+  // logout), by POST /receipts at once.
   async reportOpened(eventId: string) {
     if (this.#opened.has(eventId)) {
       return
     }
     this.#opened.add(eventId)
+    if (this.#sendOpened([eventId])) {
+      return
+    }
+    if (this.#options.realtime === false || !this.#started) {
+      await this.#postOpened([eventId])
+      return
+    }
+    this.#pendingOpened.push(eventId)
+    this.#openedTimer ??= setTimeout(() => {
+      void this.#flushOpened()
+    }, OPENED_WAIT_MS)
+  }
+
+  #sendOpened(eventIds: ReadonlyArray<string>) {
+    return this.#send({ event: OPENED_EVENT, data: { opened: [...eventIds] } })
+  }
+
+  async #postOpened(eventIds: ReadonlyArray<string>) {
     this.#httpError(
       'POST /receipts',
       await this.#http(
         'POST',
         '/receipts',
-        JSON.stringify({ opened: [eventId] }),
+        JSON.stringify({ opened: [...eventIds] }),
       ),
     )
+  }
+
+  // The waiting receipts: on the socket when it is up, by HTTP otherwise.
+  async #flushOpened() {
+    clearTimeout(this.#openedTimer)
+    this.#openedTimer = undefined
+    const eventIds = this.#pendingOpened.splice(0)
+    if (eventIds.length === 0 || this.#sendOpened(eventIds)) {
+      return
+    }
+    await this.#postOpened(eventIds)
   }
 
   // Registers the native push token (start.md → Register the device): the first call creates the device and gets
@@ -658,6 +697,7 @@ export class CoreClient {
         for (const channel of this.#channels.values()) {
           void this.#join(channel)
         }
+        void this.#flushOpened()
         break
       }
       case 'pusher:pong': {
@@ -863,6 +903,8 @@ export class CoreClient {
       this.#drop(socket)
       socket.close(code)
     }
+    // No socket to wait for now (background, logout): waiting receipts go by HTTP.
+    void this.#flushOpened()
     if (this.#state !== 'stopped') {
       this.#setState('idle')
     }
