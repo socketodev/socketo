@@ -102,6 +102,8 @@ const TOKEN_MARGIN_MS = 60_000
 const OPENED_EVENT = 'socketo:opened'
 // How long a receipt waits for the socket before it goes by HTTP.
 const OPENED_WAIT_MS = 5000
+// Reported eventIds kept in memory, oldest dropped first; the server counts a repeat once anyway.
+const OPENED_KEEP = 1000
 const SEEN_KEY = 'socketo:seen'
 // Followed by the server and app: a device registered with one is unknown to another.
 const DEVICE_KEY = 'socketo:device'
@@ -337,17 +339,25 @@ export class CoreClient {
 
   // The user opened a notification (start.md → Worth adding). Reported once per eventId: on the
   // socket when it is up; a tap usually opens the app before it is, so the receipt waits for it up
-  // to OPENED_WAIT_MS, then goes by POST /receipts. Without a socket (realtime: false, after
-  // logout), by POST /receipts at once.
-  async reportOpened(eventId: string) {
+  // to OPENED_WAIT_MS, then goes by POST /receipts. Without a socket to wait for (realtime: false,
+  // after logout, or waitForSocket false: a button that leaves the app in the background), by
+  // POST /receipts at once.
+  async reportOpened(eventId: string, options?: { waitForSocket?: boolean }) {
     if (this.#opened.has(eventId)) {
       return
     }
     this.#opened.add(eventId)
+    if (this.#opened.size > OPENED_KEEP) {
+      this.#opened.delete(this.#opened.values().next().value ?? eventId)
+    }
     if (this.#sendOpened([eventId])) {
       return
     }
-    if (this.#options.realtime === false || !this.#started) {
+    if (
+      this.#options.realtime === false ||
+      !this.#started ||
+      options?.waitForSocket === false
+    ) {
       await this.#postOpened([eventId])
       return
     }
@@ -372,10 +382,14 @@ export class CoreClient {
     )
   }
 
-  // The waiting receipts: on the socket when it is up, by HTTP otherwise.
+  // The waiting receipts: on the socket when it is up, by HTTP otherwise. Offline they keep waiting,
+  // for the socket's sign-in or the next flush, since a request now would fail and be lost.
   async #flushOpened() {
     clearTimeout(this.#openedTimer)
     this.#openedTimer = undefined
+    if (!this.#online) {
+      return
+    }
     const eventIds = this.#pendingOpened.splice(0)
     if (eventIds.length === 0 || this.#sendOpened(eventIds)) {
       return

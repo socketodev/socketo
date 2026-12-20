@@ -134,7 +134,12 @@ export function createPushClient(options: PushClientOptions) {
     if (data.eventId === undefined) {
       return
     }
-    client.reportOpened(data.eventId).catch(reportError)
+    // A button leaves the app in the background unless it opensApp: no socket comes to wait for.
+    client
+      .reportOpened(data.eventId, {
+        waitForSocket: response.actionIdentifier === DEFAULT_ACTION_IDENTIFIER,
+      })
+      .catch(reportError)
     // Parsed even when the event already came on the socket: a tap is the user's, not a delivery.
     const event = await client.handlePushData(data)
     if (response.actionIdentifier === DEFAULT_ACTION_IDENTIFIER) {
