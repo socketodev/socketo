@@ -1,9 +1,4 @@
-import {
-  isStringValue,
-  type JsonObject,
-  type JsonValue,
-  type SessionState,
-} from '@socketo/core'
+import { isStringValue, type SessionState } from '@socketo/core'
 import type { Context } from 'hono'
 
 import type { AppConfig } from './database/types'
@@ -19,40 +14,6 @@ export type HonoContext = Context & {
       stub: DurableObjectStub<ServerDO>
     }
   }
-}
-
-export type PusherMessage = {
-  event: string
-  data: JsonValue
-  channel?: string
-}
-
-export type ParsedUserData = {
-  id: string
-  user_info?: JsonObject
-}
-
-export type PresenceData = {
-  presence: {
-    ids: string[]
-    hash: Record<string, JsonObject>
-    count: number
-  }
-}
-
-export type SigninData = {
-  auth?: string
-  user_data?: string
-}
-
-export type SubscribeData = {
-  channel: string
-  auth?: string
-  channel_data?: string
-}
-
-export type UnsubscribeData = {
-  channel?: string
 }
 
 // A socket's attachment is its session's state (SessionState from @socketo/core). The parser at

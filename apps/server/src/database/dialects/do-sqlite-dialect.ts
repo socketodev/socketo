@@ -1,4 +1,5 @@
 import type {
+  CompiledQuery,
   DatabaseConnection,
   DatabaseIntrospector,
   DatabaseMetadataOptions,
@@ -12,7 +13,6 @@ import type {
   TableMetadata,
 } from 'kysely'
 import {
-  CompiledQuery,
   DEFAULT_MIGRATION_LOCK_TABLE,
   DEFAULT_MIGRATION_TABLE,
   SqliteAdapter,
@@ -21,8 +21,8 @@ import {
 
 class DoSqliteAdapter extends SqliteAdapter {}
 
-type SqlValue = ArrayBuffer | string | number | boolean | null
-type SqlRow = Record<string, SqlValue>
+const TRANSACTIONS_UNSUPPORTED =
+  'Kysely transactions are not supported on Durable Object SQLite: use ctx.storage.transactionSync'
 
 /**
  * Config for the Durable Object SQLite dialect.
@@ -56,16 +56,18 @@ class DoSqliteDriver implements Driver {
     return this.#connection
   }
 
-  async beginTransaction(connection: DatabaseConnection): Promise<void> {
-    await connection.executeQuery(CompiledQuery.raw('BEGIN'))
+  // DO SQLite refuses BEGIN and COMMIT: a transaction is ctx.storage.transactionSync around the
+  // queries, outside Kysely.
+  async beginTransaction(): Promise<void> {
+    throw new Error(TRANSACTIONS_UNSUPPORTED)
   }
 
-  async commitTransaction(connection: DatabaseConnection): Promise<void> {
-    await connection.executeQuery(CompiledQuery.raw('COMMIT'))
+  async commitTransaction(): Promise<void> {
+    throw new Error(TRANSACTIONS_UNSUPPORTED)
   }
 
-  async rollbackTransaction(connection: DatabaseConnection): Promise<void> {
-    await connection.executeQuery(CompiledQuery.raw('ROLLBACK'))
+  async rollbackTransaction(): Promise<void> {
+    throw new Error(TRANSACTIONS_UNSUPPORTED)
   }
 
   async releaseConnection(): Promise<void> {}
@@ -85,8 +87,8 @@ class DoSqliteConnection implements DatabaseConnection {
       compiledQuery.sql,
       ...compiledQuery.parameters,
     )
-    // SAFETY: Kysely's O is the row shape requested by this compiled query; normalization preserves its columns.
-    const rows = cursor.toArray().map(normalizeRow) as O[]
+    // SAFETY: Kysely's O is the row shape requested by this compiled query.
+    const rows = cursor.toArray() as O[]
 
     return {
       insertId: undefined,
@@ -98,18 +100,6 @@ class DoSqliteConnection implements DatabaseConnection {
 
   streamQuery<O>(): AsyncIterableIterator<QueryResult<O>> {
     throw new Error('DO SQLite does not support streaming queries.')
-  }
-}
-
-function normalizeRow(row: SqlRow) {
-  if (!('enable_client_events' in row)) {
-    return row
-  }
-
-  const value = row.enable_client_events
-  return {
-    ...row,
-    enable_client_events: value === true || value === 1,
   }
 }
 

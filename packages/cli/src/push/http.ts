@@ -56,6 +56,15 @@ export interface Request {
   readonly userId: string
 }
 
+// A path segment, or null when its percent-encoding is malformed (decodeURIComponent throws).
+export function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return null
+  }
+}
+
 // A JSON body to send with `data`, or null for 204.
 export type Reply = { readonly status: number; readonly data?: unknown } | null
 
@@ -151,18 +160,22 @@ async function dispatch(
     if (
       route.auth !== 'public' &&
       appId !== undefined &&
-      decodeURIComponent(appId) !== app.appId
+      decodeSegment(appId) !== app.appId
     ) {
       throw new HttpError(401, 'Invalid credentials')
+    }
+    const params = match
+      .slice(1)
+      .map((param: string | undefined) =>
+        param === undefined ? undefined : decodeSegment(param),
+      )
+    if (params.includes(null)) {
+      throw new HttpError(404, 'Not found')
     }
     const userId = authorize(route, req, app)
     const body = await readBody(req, route.maxBody ?? MAX_BODY_BYTES)
     const reply = await route.handle({
-      params: match
-        .slice(1)
-        .map((param: string | undefined) =>
-          param === undefined ? undefined : decodeURIComponent(param),
-        ),
+      params: params.map((param) => param ?? undefined),
       query: url.searchParams,
       body,
       userId,

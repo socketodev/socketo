@@ -1,4 +1,23 @@
+import {
+  isValidChannelName,
+  isValidEventName,
+  isValidSocketId,
+} from '@socketo/core'
 import { z } from 'zod'
+
+// Pusher's HTTP API limits, so code tested here behaves the same on Pusher.
+const CHANNEL_LIMIT = 100
+const eventName = z.string().refine((name) => isValidEventName(name), {
+  message: 'Invalid event name',
+})
+const channelName = z
+  .string()
+  .refine((channel) => isValidChannelName(channel), {
+    message: 'Invalid channel name',
+  })
+const socketId = z.string().refine((id) => isValidSocketId(id), {
+  message: 'Invalid socket_id',
+})
 
 export const querySchema = z
   .object({
@@ -12,11 +31,11 @@ export const querySchema = z
 
 export const eventSchema = z
   .object({
-    name: z.string().nonempty(),
-    channels: z.array(z.string()).nonempty().optional(),
-    channel: z.string().nonempty().optional(),
+    name: eventName,
+    channels: z.array(channelName).nonempty().max(CHANNEL_LIMIT).optional(),
+    channel: channelName.optional(),
     data: z.string(),
-    socket_id: z.string().optional(),
+    socket_id: socketId.optional(),
     info: z.string().optional(),
   })
   .superRefine((data, ctx) => {
@@ -35,10 +54,10 @@ export const batchEventSchema = z.object({
   batch: z
     .array(
       z.object({
-        name: z.string().nonempty(),
-        channel: z.string().nonempty(),
+        name: eventName,
+        channel: channelName,
         data: z.string(),
-        socket_id: z.string().optional(),
+        socket_id: socketId.optional(),
         info: z.string().optional(),
       }),
     )

@@ -58,4 +58,4 @@ export {
   isValidEventName,
   isValidSocketId,
 } from './validation'
-export { dispatchWebhookEvent } from './webhooks'
+export { batchWebhookEvents, dispatchWebhookEvents } from './webhooks'

@@ -39,6 +39,7 @@ Options:
   -k, --app-key <key>          Pusher App Key (default: the app ID)
   -s, --app-secret <secret>    App Secret (default: sk_local_dev)
   -w, --webhook <url>          Outbound webhook target URL
+  --webhook-url <url>          Same as --webhook
   --webhook-events <events>    Comma-separated webhook event types
   -v, --verbose                Log detailed event payloads and socket activity
   --disable-client-events      Disable client-triggered events (client-*)
@@ -212,7 +213,7 @@ socketo generate
 - Client events (`client-*`)
 - Ping / pong with activity timeout
 - User signin (`pusher:signin` / `pusher:signin_success`)
-- Auth signature validation (always; the secret defaults to the app key)
+- Auth signature validation (always; the secret defaults to `sk_local_dev`)
 
 **Presence Channels**
 

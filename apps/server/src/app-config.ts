@@ -4,9 +4,10 @@ import type { AppConfig } from '@/database/types'
 
 // Apps and their webhooks, so a REST call or a connection does not go through the single
 // DatabaseDO: in Workers KV (CONFIG_CACHE) for 60 s, its edge copy for 30 s more, then DatabaseDO.
-// A change in the database (a rotated secret, a disabled app, a new webhook endpoint) takes effect
+// A change in the database (a rotated secret, a deleted app, a new webhook endpoint) takes effect
 // within 90 s: here, and in the app's ServerDO, which gets the config from here with every
-// connection and REST call. An unknown app is not cached, so a new app works at once.
+// connection and REST call, and reads it here again for its open sockets once a minute (another
+// minute at most). An unknown app is not cached, so a new app works at once.
 const KV_TTL_S = 60 // KV's minimum
 const EDGE_TTL_S = 30 // KV's minimum
 

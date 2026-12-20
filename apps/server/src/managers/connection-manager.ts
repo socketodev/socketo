@@ -63,15 +63,18 @@ export class ConnectionManager {
   public toConnection(id: string, ws: WebSocket): RealtimeConnection {
     return {
       id,
-      send: (message) => this.sendTo(ws, message),
+      // A failed send throws to the core, which closes the socket and drops its session.
+      send: (message) => ws.send(message),
       close: (code, reason) => ws.close(code, reason),
       save: (state) => {
         try {
           ws.serializeAttachment(state)
+          return true
         } catch {
           // Over the limit despite the core's budget: 4100 makes the client back off, where 4200
           // would reconnect at once and loop.
           ws.close(4100, 'Connection state too large')
+          return false
         }
       },
     }

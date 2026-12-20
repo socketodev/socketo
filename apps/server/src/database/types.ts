@@ -1,5 +1,5 @@
 import type { WebhookEndpointConfig } from '@socketo/core'
-import type { Insertable, Selectable, Updateable } from 'kysely'
+import type { Selectable } from 'kysely'
 
 // DurableObjectLocationHint is the global of .cloudflare/types (cf workers types), the one
 // the DO namespace's get() takes; the package's copy can name newer regions.
@@ -14,7 +14,8 @@ export interface AppsTable {
   key: string
   secret: string
   max_connections: number
-  enable_client_events: boolean
+  // 0 or 1 in SQLite; App has it as a boolean.
+  enable_client_events: number
   location_hint: DurableObjectLocationHint | null
 }
 
@@ -27,8 +28,8 @@ export interface WebhookEndpointsTable {
   created_at?: string
 }
 
-export type App = Selectable<AppsTable>
+export type App = Omit<Selectable<AppsTable>, 'enable_client_events'> & {
+  enable_client_events: boolean
+}
 // What a ServerDO runs an app with: the Worker reads it (cached, app-config.ts) and passes it on.
 export type AppConfig = { app: App; webhooks: WebhookEndpointConfig[] }
-export type CreateApp = Insertable<AppsTable>
-export type UpdateApp = Updateable<AppsTable>

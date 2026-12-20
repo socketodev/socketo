@@ -1,5 +1,6 @@
 import { verifyChannelAuth, verifySigninAuth } from './auth'
 import {
+  createErrorMessage,
   type IncomingMessage,
   type OutgoingMessage,
   parseMessage,
@@ -56,7 +57,7 @@ type Session = {
 
 type Member = { sessions: Set<Session>; info: UserInfo }
 
-// Pusher's documented limits (pusher-specs → Limits).
+// Pusher's documented limits (Pusher Channels docs → Limits).
 const MAX_CHANNELS_PER_CONNECTION = 50
 const MAX_PRESENCE_MEMBERS = 100
 const MAX_PRESENCE_USER_ID_LENGTH = 128
@@ -406,10 +407,10 @@ export class RealtimeNamespace {
       this.sendError(session, 4300, 'Connection state limit reached')
       return false
     }
+    if (session.connection.save?.(state) === false) return false
     const isNew = !session.user
     if (session.user) session.user.info = info
     else this.signIn(session, userId, info)
-    session.connection.save?.(state)
     this.send(session, {
       event: 'pusher:signin_success',
       data: { user_data: userData },
@@ -484,8 +485,8 @@ export class RealtimeNamespace {
       return
     }
 
+    if (session.connection.save?.(state) === false) return
     this.join(session, channel, membership, true)
-    session.connection.save?.(state)
   }
 
   // The member a presence subscription adds, or null after sending why not.
@@ -759,12 +760,7 @@ export class RealtimeNamespace {
     message: string,
     channel?: string,
   ) {
-    const outgoing: OutgoingMessage = {
-      event: 'pusher:error',
-      data: { code, message },
-    }
-    if (channel) outgoing.channel = channel
-    this.send(session, outgoing)
+    this.send(session, createErrorMessage(code, message, channel))
   }
 
   private send(session: Session, message: OutgoingMessage) {
@@ -775,7 +771,9 @@ export class RealtimeNamespace {
     try {
       session.connection.send(message)
     } catch {
+      // A socket that cannot be written to is gone: no more broadcasts, counts or presence for it.
       session.connection.close(4200, 'Send failed')
+      this.disconnect(session.id)
     }
   }
 

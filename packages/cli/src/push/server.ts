@@ -26,6 +26,8 @@ export interface PushServer {
   // The REPL's: a publish body as POST /publish takes it (throws its HttpError), and a user's devices.
   readonly publish: (body: Json) => ReadonlyArray<string>
   readonly devices: (userId: string) => ReadonlyArray<Device>
+  // Ends the push API's sockets, so the HTTP server can close.
+  readonly close: () => void
 }
 
 // namespace: the Pusher side's, so a socket on either path gets the app's publishes.
@@ -45,5 +47,6 @@ export function createPushServer(
         return publication.eventId
       }),
     devices: (userId) => state.userDevices(userId),
+    close: () => hub.close(),
   }
 }

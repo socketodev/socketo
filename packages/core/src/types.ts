@@ -18,8 +18,9 @@ export type RealtimeConnection = {
   send(message: string): void
   close(code?: number, reason?: string): void
   // Keeps the session's state across restarts (a Durable Object's socket attachment); called only
-  // when the state changes. A server that never restarts leaves it out.
-  save?(state: SessionState): void
+  // when the state changes. A server that never restarts leaves it out. false: it could not keep
+  // it and closed the socket, so the change is not made.
+  save?(state: SessionState): boolean | void
 }
 
 // What restore() needs to rebuild a socket's session. Compact for a Durable Object attachment
@@ -149,7 +150,8 @@ export type DispatchWebhookOptions = {
   endpoints: WebhookEndpointConfig[]
   appKey: string
   appSecret: string
-  event: WebhookEvent
+  // Sent together, in one request per endpoint with the events it subscribed to (Pusher batches them too).
+  events: WebhookEvent[]
   fetchFn?: typeof fetch
   timeoutMs?: number
   onError?: (error: Error, endpoint: WebhookEndpointConfig) => void

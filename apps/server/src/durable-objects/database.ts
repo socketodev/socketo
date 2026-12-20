@@ -4,7 +4,7 @@ import type { Kysely } from 'kysely'
 
 import { createDatabase } from '@/database/client'
 import { createMigrator } from '@/database/migrations'
-import type { AppConfig, Database } from '@/database/types'
+import type { App, AppConfig, Database } from '@/database/types'
 
 export class DatabaseDO extends DurableObject<Env> {
   private db: Kysely<Database>
@@ -19,22 +19,17 @@ export class DatabaseDO extends DurableObject<Env> {
     })
   }
 
-  public async getAppByKey(key: string) {
-    return this.db
-      .selectFrom('apps')
-      .selectAll()
-      .where('key', '=', key)
-      .executeTakeFirst()
-  }
-
-  public async getAppByIdOrKey(identifier: string) {
-    return this.db
+  public async getAppByIdOrKey(identifier: string): Promise<App | undefined> {
+    const row = await this.db
       .selectFrom('apps')
       .selectAll()
       .where((eb) =>
         eb.or([eb('id', '=', identifier), eb('key', '=', identifier)]),
       )
       .executeTakeFirst()
+    return (
+      row && { ...row, enable_client_events: row.enable_client_events === 1 }
+    )
   }
 
   // An app and its enabled webhook endpoints in one call: what the Worker caches (app-config.ts).

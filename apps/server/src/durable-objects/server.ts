@@ -7,6 +7,7 @@ import {
 import { DurableObject } from 'cloudflare:workers'
 
 import type { BatchEvent, Event } from '@/api/schemas/apps'
+import { getAppConfig } from '@/app-config'
 import type { AppConfig } from '@/database/types'
 import { WebSocketHandler } from '@/handlers/ws-handler'
 import { ConnectionManager } from '@/managers/connection-manager'
@@ -14,15 +15,21 @@ import { ConnectionManager } from '@/managers/connection-manager'
 // The app's config on a WebSocket upgrade, from the Worker (app-config.ts).
 export const CONFIG_HEADER = 'X-Socketo-Config'
 
+// How long a config may serve socket messages before it is read again (app-config.ts).
+const CONFIG_REFRESH_MS = 60_000
+
 // One app's sockets, channels and presence. Its config comes from the Worker with every connection
 // and REST call (cached there, src/app-config.ts), and is kept in this DO's own storage for a wake from
-// hibernation by a socket message, so it never reads the DatabaseDO.
-// shortcut: a DO that sees only socket messages, no connection or REST call, keeps its config
-// until the next one; a rotated secret reaches it then.
+// hibernation by a socket message. A DO that sees only socket messages reads it again through the
+// same cache once a minute, so a rotated secret or a deleted app reaches its open sockets too.
 export class ServerDO extends DurableObject<Env> {
   private config: AppConfig | undefined
   // The config as stored, to skip an unchanged one.
   private stored: string | undefined
+  // When the config last came from the Worker's cache; 0 after a wake, so the first message reads it.
+  private configAt = 0
+  // A read in progress: messages wait for it in their order.
+  private refreshing: Promise<void> | undefined
   private connections: ConnectionManager
   private ws: WebSocketHandler
 
@@ -47,6 +54,7 @@ export class ServerDO extends DurableObject<Env> {
   // Applies a config that differs from the current one and stores it. The first one also restores
   // the sockets left from before a hibernation.
   private apply(config: AppConfig, stored?: string) {
+    if (stored === undefined) this.configAt = Date.now()
     const json = JSON.stringify(config)
     if (json === this.stored) return
     const first = this.config === undefined
@@ -62,12 +70,43 @@ export class ServerDO extends DurableObject<Env> {
     if (first) this.ws.restore()
   }
 
-  public webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
-    if (!this.config) {
+  public async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    const config = this.config
+    if (!config) {
       ws.close(1011, 'App not configured')
       return
     }
-    return this.ws.handleMessage(ws, message)
+    if (!this.refreshing && Date.now() - this.configAt > CONFIG_REFRESH_MS) {
+      this.refreshing = this.refresh(config.app.key).finally(() => {
+        this.refreshing = undefined
+      })
+    }
+    if (this.refreshing) await this.refreshing
+    if (!this.config) return
+    this.ws.handleMessage(ws, message)
+  }
+
+  // The app's config again; a deleted app closes its sockets as an unknown one would be refused.
+  private async refresh(key: string) {
+    let config: AppConfig | undefined
+    try {
+      config = await getAppConfig(this.env, key)
+    } catch (error) {
+      // The cache did not answer: keep serving the config we have, and try again later.
+      console.error('Config refresh failed:', error)
+      this.configAt = Date.now()
+      return
+    }
+    if (config) {
+      this.apply(config)
+      return
+    }
+    this.config = undefined
+    this.stored = undefined
+    this.ctx.storage.sql.exec('DELETE FROM config')
+    for (const socket of this.ctx.getWebSockets()) {
+      socket.close(4001, 'Application does not exist')
+    }
   }
 
   public webSocketClose(ws: WebSocket) {
@@ -154,7 +193,7 @@ export class ServerDO extends DurableObject<Env> {
 
 // A refused socket is accepted outside hibernation (no attachment, not in getWebSockets), told why
 // and closed.
-function rejectConnection(code: number, message: string): Response {
+export function rejectConnection(code: number, message: string): Response {
   const [client, server] = Object.values(new WebSocketPair())
   server.accept()
   server.send(serializeMessage(createErrorMessage(code, message)))

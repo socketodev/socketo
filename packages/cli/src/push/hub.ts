@@ -4,7 +4,6 @@
 // captured here instead of sent. The sockets share the Pusher side's namespace, as on the cloud:
 // a user signed in on /app/{key} by pusher:signin gets the same events.
 
-import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 
@@ -12,12 +11,14 @@ import type { RealtimeNamespace } from '@socketo/core'
 import {
   createErrorMessage,
   createHandshakeMessage,
+  generateSocketId,
   serializeMessage,
 } from '@socketo/core'
 import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
 
 import { verifyUserToken } from './auth.ts'
+import { decodeSegment } from './http.ts'
 import type { App } from './http.ts'
 import type { JsonObject } from './json.ts'
 import type { Publication } from './publish.ts'
@@ -34,12 +35,15 @@ const CloseCode = {
   unsupportedProtocol: 4007,
   unauthorized: 4009,
   replaced: 4010,
+  pongMissing: 4201,
 }
 
 interface Client {
   readonly ws: WebSocket
   readonly userId: string
   readonly socketId: string
+  // When the client last sent anything; silent for two intervals means gone (start.md → Connect).
+  heardAt: number
 }
 
 // What a push would carry (start.md → What a push contains), with the device it would go to.
@@ -56,14 +60,6 @@ export interface CapturedPush {
   readonly platform: Device['platform']
   readonly provider: Device['provider']
   readonly sandbox: boolean
-}
-
-// Pusher's socket_id format: two integers joined by a dot.
-function newSocketId() {
-  const [a, b] = randomUUID()
-    .split('-')
-    .map((part) => parseInt(part, 16))
-  return `${a}.${b}`
 }
 
 export class Hub {
@@ -90,6 +86,8 @@ export class Hub {
       return
     }
     this.#wss.handleUpgrade(req, socket, head, (ws) => {
+      // A bad frame must not reach the process as an uncaught error; ws closes the socket itself.
+      ws.on('error', () => {})
       const protocol = url.searchParams.get('protocol')
       if (protocol !== null && protocol !== '7') {
         this.#refuse(
@@ -99,7 +97,7 @@ export class Hub {
         )
         return
       }
-      if (decodeURIComponent(match[1] ?? '') !== this.#app.appId) {
+      if (decodeSegment(match[1] ?? '') !== this.#app.appId) {
         this.#refuse(ws, CloseCode.unknownApp, 'Unknown app')
         return
       }
@@ -134,7 +132,12 @@ export class Hub {
     )) {
       client.ws.close(CloseCode.replaced, 'Replaced by a newer connection')
     }
-    const client: Client = { ws, userId, socketId: newSocketId() }
+    const client: Client = {
+      ws,
+      userId,
+      socketId: generateSocketId(),
+      heardAt: Date.now(),
+    }
     this.#clients.add(client)
     this.#namespace.connect({
       id: client.socketId,
@@ -143,9 +146,10 @@ export class Hub {
       },
       close: (code, reason) => ws.close(code, reason),
     })
-    ws.on('message', (raw) =>
-      this.#namespace.receive(client.socketId, String(raw)),
-    )
+    ws.on('message', (raw) => {
+      client.heardAt = Date.now()
+      this.#namespace.receive(client.socketId, String(raw))
+    })
     ws.on('close', () => {
       this.#clients.delete(client)
       this.#namespace.disconnect(client.socketId)
@@ -158,6 +162,28 @@ export class Hub {
     this.#namespace.signInVerified(client.socketId, userId)
     // eslint-disable-next-line no-console -- the local server's log is its terminal
     console.log(`connect ${userId} ${client.socketId}`)
+  }
+
+  // Ends every socket, for the server's shutdown.
+  close() {
+    for (const client of this.#clients) {
+      client.ws.terminate()
+    }
+    this.#clients.clear()
+    this.#wss.close()
+  }
+
+  // A socket that sent nothing for two intervals is gone without a close frame: closed with 4201,
+  // so the user gets a push instead (start.md → Close codes). Checked when an event needs it.
+  #closeSilent(userId: string) {
+    const cutoff = Date.now() - 2 * HEARTBEAT_SECONDS * 1000
+    for (const client of this.#clients) {
+      if (client.userId === userId && client.heardAt < cutoff) {
+        client.ws.close(CloseCode.pongMissing, 'Pong reply not received')
+        this.#clients.delete(client)
+        this.#namespace.disconnect(client.socketId)
+      }
+    }
   }
 
   publish(publication: Publication) {
@@ -186,6 +212,7 @@ export class Hub {
         : [...(this.#state.topics.get(to.topic) ?? [])]
     const connected = new Set<string>()
     for (const userId of userIds) {
+      this.#closeSilent(userId)
       if (
         this.#namespace.sendToUser(userId, publication.event, data).sent > 0
       ) {

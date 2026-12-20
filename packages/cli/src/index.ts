@@ -71,6 +71,7 @@ Options:
   -k, --app-key <key>               Pusher App Key (default: the app ID)
   -s, --app-secret <secret>         App Secret (default: ${DEFAULT_APP_SECRET})
   -w, --webhook <url>               Outbound webhook target URL
+  --webhook-url <url>               Same as --webhook
   --webhook-events <events>         Comma-separated webhook event types
   -v, --verbose                     Log detailed event payloads and socket activity
   --disable-client-events           Disable client-triggered events (client-*)
@@ -116,11 +117,26 @@ async function restRequest(
     appSecret: options.secret,
   })
 
-  return fetch(`http://${host}:${port}${path}?${queryParams.toString()}`, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: options.body,
-  })
+  try {
+    return await fetch(
+      `http://${host}:${port}${path}?${queryParams.toString()}`,
+      {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: options.body,
+      },
+    )
+  } catch {
+    console.error(`Error: Could not reach server at port ${port}`)
+    console.error('Is the server running? Start it with: socketo start')
+    process.exit(1)
+  }
+}
+
+// Prints a refused request's status and body, and exits.
+async function exitWithError(res: Response): Promise<never> {
+  console.error(`Error: ${res.status} ${await res.text()}`)
+  process.exit(1)
 }
 
 async function cmdStart(
@@ -176,11 +192,10 @@ async function cmdSubscribe(
     process.exit(1)
   }
 
-  const wsHost = host === '0.0.0.0' ? 'localhost' : host
-  const ws = new WebSocket(`ws://${wsHost}:${port}/app/${appKey}?protocol=7`)
+  const ws = new WebSocket(`ws://${host}:${port}/app/${appKey}?protocol=7`)
 
   ws.addEventListener('open', () => {
-    console.log(`  Connected to ws://${wsHost}:${port}`)
+    console.log(`  Connected to ws://${host}:${port}`)
   })
 
   ws.addEventListener('message', async (event) => {
@@ -219,7 +234,7 @@ async function cmdSubscribe(
           if (channelData) authBody.channel_data = channelData
 
           const res = await restRequest(
-            wsHost,
+            host,
             port,
             `/apps/${appKey}/auth`,
             appKey,
@@ -282,7 +297,7 @@ async function cmdSubscribe(
   })
 
   ws.addEventListener('error', () => {
-    console.error(`Error: Could not connect to ws://${wsHost}:${port}`)
+    console.error(`Error: Could not connect to ws://${host}:${port}`)
     console.error('Is the server running? Start it with: socketo start')
     process.exit(1)
   })
@@ -310,30 +325,18 @@ async function cmdTrigger(
     process.exit(1)
   }
 
-  const httpHost = host === '0.0.0.0' ? 'localhost' : host
   const data = parseTriggerData(rawData)
   const body: TriggerRequestBody = { name: eventName, channel, data }
   if (socketId) body.socket_id = socketId
 
-  const res = await restRequest(
-    httpHost,
-    port,
-    `/apps/${appKey}/events`,
-    appKey,
-    {
-      method: 'POST',
-      body: JSON.stringify(body),
-      secret: appSecret,
-    },
-  )
+  const res = await restRequest(host, port, `/apps/${appKey}/events`, appKey, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    secret: appSecret,
+  })
 
-  if (res.ok) {
-    console.log(`  Event '${eventName}' sent to ${channel}`)
-  } else {
-    const text = await res.text()
-    console.error(`Error: ${res.status} ${text}`)
-    process.exit(1)
-  }
+  if (!res.ok) await exitWithError(res)
+  console.log(`  Event '${eventName}' sent to ${channel}`)
 }
 
 async function cmdInfo(
@@ -342,54 +345,43 @@ async function cmdInfo(
   appKey: string,
   appSecret: string,
 ) {
-  const httpHost = host === '0.0.0.0' ? 'localhost' : host
-  try {
-    const res = await restRequest(
-      httpHost,
-      port,
-      `/apps/${appKey}/channels`,
-      appKey,
-      {
-        query: { info: 'subscription_count' },
-        secret: appSecret,
-      },
-    )
-    if (!res.ok) {
-      console.error(`Error: Could not reach server at port ${port}`)
-      console.error('Is the server running? Start it with: socketo start')
-      process.exit(1)
-    }
+  const res = await restRequest(
+    host,
+    port,
+    `/apps/${appKey}/channels`,
+    appKey,
+    {
+      query: { info: 'subscription_count' },
+      secret: appSecret,
+    },
+  )
+  if (!res.ok) await exitWithError(res)
 
-    // SAFETY: Channels query response returns ChannelsInfoResponse JSON structure.
-    const body = (await res.json()) as ChannelsInfoResponse
-    const channels = Object.keys(body.channels || {})
+  // SAFETY: Channels query response returns ChannelsInfoResponse JSON structure.
+  const body = (await res.json()) as ChannelsInfoResponse
+  const channels = Object.keys(body.channels || {})
 
-    console.log(`
-  Server: ws://${httpHost}:${port}
+  console.log(`
+  Server: ws://${host}:${port}
   App key: ${appKey}
   Channels: ${channels.length}
 `)
 
-    if (channels.length > 0) {
-      console.log('  Active Channels:')
-      for (const ch of channels) {
-        const count = body.channels[ch]?.subscription_count ?? '?'
-        const prefix = ch.startsWith('presence-')
-          ? '👥'
-          : ch.startsWith('private-')
-            ? '🔒'
-            : '📡'
-        console.log(`    ${prefix} ${ch}  (${count} subscriber(s))`)
-      }
-    } else {
-      console.log('  No active channels.')
+  if (channels.length > 0) {
+    console.log('  Active Channels:')
+    for (const ch of channels) {
+      const count = body.channels[ch]?.subscription_count ?? '?'
+      const prefix = ch.startsWith('presence-')
+        ? '👥'
+        : ch.startsWith('private-')
+          ? '🔒'
+          : '📡'
+      console.log(`    ${prefix} ${ch}  (${count} subscriber(s))`)
     }
-    console.log('')
-  } catch {
-    console.error(`Error: Could not reach server at port ${port}`)
-    console.error('Is the server running? Start it with: socketo start')
-    process.exit(1)
+  } else {
+    console.log('  No active channels.')
   }
+  console.log('')
 }
 
 async function cmdSockets(
@@ -398,33 +390,16 @@ async function cmdSockets(
   appKey: string,
   appSecret: string,
 ) {
-  const httpHost = host === '0.0.0.0' ? 'localhost' : host
-  try {
-    const res = await restRequest(
-      httpHost,
-      port,
-      `/apps/${appKey}/sockets`,
-      appKey,
-      {
-        secret: appSecret,
-      },
-    )
-    if (!res.ok) {
-      console.error(`Error: Could not reach server at port ${port}`)
-      console.error('Is the server running? Start it with: socketo start')
-      process.exit(1)
-    }
+  const res = await restRequest(host, port, `/apps/${appKey}/sockets`, appKey, {
+    secret: appSecret,
+  })
+  if (!res.ok) await exitWithError(res)
 
-    // SAFETY: /apps/:id/sockets endpoint returns { sockets: number } JSON structure.
-    const body = (await res.json()) as { sockets: number }
-    console.log(`
+  // SAFETY: /apps/:id/sockets endpoint returns { sockets: number } JSON structure.
+  const body = (await res.json()) as { sockets: number }
+  console.log(`
   Active Sockets: ${body.sockets}
 `)
-  } catch {
-    console.error(`Error: Could not reach server at port ${port}`)
-    console.error('Is the server running? Start it with: socketo start')
-    process.exit(1)
-  }
 }
 
 async function cmdPresence(
@@ -444,42 +419,29 @@ async function cmdPresence(
     process.exit(1)
   }
 
-  const httpHost = host === '0.0.0.0' ? 'localhost' : host
-  try {
-    const res = await restRequest(
-      httpHost,
-      port,
-      `/apps/${appKey}/channels/${channel}/users`,
-      appKey,
-      {
-        secret: appSecret,
-      },
-    )
-    if (!res.ok) {
-      const text = await res.text()
-      console.error(`Error: ${res.status} ${text}`)
-      process.exit(1)
-    }
+  const res = await restRequest(
+    host,
+    port,
+    `/apps/${appKey}/channels/${channel}/users`,
+    appKey,
+    { secret: appSecret },
+  )
+  if (!res.ok) await exitWithError(res)
 
-    // SAFETY: Presence users endpoint returns { users: Array<{ id: string }> } format.
-    const body = (await res.json()) as { users: Array<{ id: string }> }
-    const users = body.users || []
-    console.log(`
+  // SAFETY: Presence users endpoint returns { users: Array<{ id: string }> } format.
+  const body = (await res.json()) as { users: Array<{ id: string }> }
+  const users = body.users || []
+  console.log(`
   Presence Members for '${channel}' (${users.length}):
 `)
-    if (users.length > 0) {
-      for (const u of users) {
-        console.log(`    👤 ${u.id}`)
-      }
-    } else {
-      console.log('    No active members.')
+  if (users.length > 0) {
+    for (const u of users) {
+      console.log(`    👤 ${u.id}`)
     }
-    console.log('')
-  } catch {
-    console.error(`Error: Could not reach server at port ${port}`)
-    console.error('Is the server running? Start it with: socketo start')
-    process.exit(1)
+  } else {
+    console.log('    No active members.')
   }
+  console.log('')
 }
 
 async function cmdTerminate(
@@ -495,30 +457,15 @@ async function cmdTerminate(
     process.exit(1)
   }
 
-  const httpHost = host === '0.0.0.0' ? 'localhost' : host
-  try {
-    const res = await restRequest(
-      httpHost,
-      port,
-      `/apps/${appKey}/users/${userId}/terminate_connections`,
-      appKey,
-      {
-        method: 'POST',
-        secret: appSecret,
-      },
-    )
-    if (res.ok) {
-      console.log(`  Terminated all connections for user '${userId}'`)
-    } else {
-      const text = await res.text()
-      console.error(`Error: ${res.status} ${text}`)
-      process.exit(1)
-    }
-  } catch {
-    console.error(`Error: Could not reach server at port ${port}`)
-    console.error('Is the server running? Start it with: socketo start')
-    process.exit(1)
-  }
+  const res = await restRequest(
+    host,
+    port,
+    `/apps/${appKey}/users/${userId}/terminate_connections`,
+    appKey,
+    { method: 'POST', secret: appSecret },
+  )
+  if (!res.ok) await exitWithError(res)
+  console.log(`  Terminated all connections for user '${userId}'`)
 }
 
 function cmdGenerate(
@@ -527,13 +474,12 @@ function cmdGenerate(
   app: { appId: string; appKey: string; appSecret: string },
 ) {
   const { appId, appKey, appSecret } = app
-  const displayHost = host === '0.0.0.0' ? 'localhost' : host
   console.log(`
 // ── Client (pusher-js) ──
 import Pusher from 'pusher-js'
 
 const pusher = new Pusher('${appKey}', {
-  wsHost: '${displayHost}',
+  wsHost: '${host}',
   wsPort: ${port},
   forceTLS: false,
   enabledTransports: ['ws'],
@@ -555,7 +501,7 @@ const server = new Pusher({
   appId: '${appId}',
   key: '${appKey}',
   secret: '${appSecret}',
-  host: '${displayHost}:${port}',
+  host: '${host}:${port}',
   useTLS: false,
 })
 
@@ -627,46 +573,45 @@ const isPresence = parsed.values.presence === true
 const enableClientEvents = parsed.values['disable-client-events'] !== true
 const verbose = parsed.values.verbose === true
 
-const KNOWN_COMMANDS = new Set([
-  'start',
-  'subscribe',
-  'trigger',
-  'info',
-  'sockets',
-  'presence',
-  'terminate',
-  'generate',
-  'help',
-])
-
 if (parsed.values.help || rawCommand === 'help') {
   showHelp()
   process.exit(0)
 }
 
-// Default to 'start' if no positional command is supplied or if first positional isn't a known command
-const command =
-  !rawCommand || !KNOWN_COMMANDS.has(rawCommand) ? 'start' : rawCommand
-const channelArg = command === 'start' ? rawCommand : parsed.positionals[1]
+if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+  console.error(`Error: Invalid port '${String(parsed.values.port)}'`)
+  process.exit(1)
+}
+
+// The address client commands reach the server on: a wildcard bind is reached on localhost.
+const clientHost = host === '0.0.0.0' ? 'localhost' : host
+const command = rawCommand ?? 'start'
 
 switch (command) {
   case 'start':
-    await cmdStart(
-      host,
-      port,
-      appId,
-      appKey,
-      appSecret,
-      enableClientEvents,
-      verbose,
-      webhookUrl,
-      webhookEvents,
-    )
+    try {
+      await cmdStart(
+        host,
+        port,
+        appId,
+        appKey,
+        appSecret,
+        enableClientEvents,
+        verbose,
+        webhookUrl,
+        webhookEvents,
+      )
+    } catch (error) {
+      console.error(
+        `Error: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      process.exit(1)
+    }
     break
   case 'subscribe':
     await cmdSubscribe(
-      channelArg || '',
-      host,
+      parsed.positionals[1] || '',
+      clientHost,
       port,
       appKey,
       appSecret,
@@ -679,7 +624,7 @@ switch (command) {
       parsed.positionals[1] || '',
       parsed.positionals[2] || '',
       parsed.positionals[3],
-      host,
+      clientHost,
       port,
       appKey,
       socketId,
@@ -687,19 +632,31 @@ switch (command) {
     )
     break
   case 'info':
-    await cmdInfo(host, port, appKey, appSecret)
+    await cmdInfo(clientHost, port, appKey, appSecret)
     break
   case 'sockets':
-    await cmdSockets(host, port, appKey, appSecret)
+    await cmdSockets(clientHost, port, appKey, appSecret)
     break
   case 'presence':
-    await cmdPresence(parsed.positionals[1], host, port, appKey, appSecret)
+    await cmdPresence(
+      parsed.positionals[1],
+      clientHost,
+      port,
+      appKey,
+      appSecret,
+    )
     break
   case 'terminate':
-    await cmdTerminate(parsed.positionals[1], host, port, appKey, appSecret)
+    await cmdTerminate(
+      parsed.positionals[1],
+      clientHost,
+      port,
+      appKey,
+      appSecret,
+    )
     break
   case 'generate':
-    cmdGenerate(host, port, { appId, appKey, appSecret })
+    cmdGenerate(clientHost, port, { appId, appKey, appSecret })
     break
   default:
     console.error(`Error: Unknown command '${command}'`)

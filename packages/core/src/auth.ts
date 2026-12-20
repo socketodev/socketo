@@ -2,6 +2,14 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 
 import type { AppPolicy } from './types'
 
+// Pusher's signing libraries sort query keys by code unit, not by locale: localeCompare would put
+// 'a_b' before 'a1' and the signature would not match.
+function byteOrder(a: string | undefined, b: string | undefined): number {
+  const left = a ?? ''
+  const right = b ?? ''
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 export function safeTimingEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a)
   const bufB = Buffer.from(b)
@@ -89,7 +97,7 @@ export function verifyRestAuth(options: {
   const queryEntries = [...query.entries()]
     .filter(([key]) => key.toLowerCase() !== 'auth_signature')
     .map(([key, val]) => [key.toLowerCase(), val])
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => byteOrder(a, b))
     .map(([key, val]) => `${key}=${val}`)
     .join('&')
 
@@ -130,7 +138,7 @@ export function signRestRequest(options: {
     entries.push(['body_md5', createHash('md5').update(body).digest('hex')])
   }
 
-  entries.sort(([a], [b]) => a.localeCompare(b))
+  entries.sort(([a], [b]) => byteOrder(a, b))
   const queryString = entries.map(([k, v]) => `${k}=${v}`).join('&')
   const stringToSign = `${method.toUpperCase()}\n${path}\n${queryString}`
   const signature = hmacHex(appSecret, stringToSign)

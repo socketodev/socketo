@@ -1,6 +1,7 @@
 import {
   type AppPolicy,
-  dispatchWebhookEvent,
+  batchWebhookEvents,
+  dispatchWebhookEvents,
   isStringValue,
   type JsonValue,
   RealtimeNamespace,
@@ -148,23 +149,26 @@ export class WebSocketHandler {
   }
 
   private emitWebhook(event: WebhookEvent) {
-    if (!this.webhooks || this.webhooks.length === 0 || !this.config) return
+    if (this.webhooks.length === 0 || !this.config) return
+    this.sendWebhooks(event)
+  }
 
-    const promise = dispatchWebhookEvent({
+  // One request per endpoint for all the events of one DO event (a close in 50 presence channels
+  // raises 100), so they stay within the subrequest limit.
+  private sendWebhooks = batchWebhookEvents((events) => {
+    if (!this.config) return
+    const promise = dispatchWebhookEvents({
       endpoints: this.webhooks,
       appKey: this.config.key,
       appSecret: this.config.secret,
-      event,
-      onError: (err, ep) => {
-        console.error(
-          `[Webhook Dispatch Error] Delivery to ${ep.url} failed:`,
-          err,
-        )
+      events,
+      // The error names the endpoint without its query (a token there stays out of logs).
+      onError: (err) => {
+        console.error('[Webhook Dispatch Error]', err)
       },
     })
-
     this.ctx.waitUntil(promise)
-  }
+  })
 
   private toPolicy(config: App): AppPolicy {
     return {

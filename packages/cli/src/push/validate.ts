@@ -19,7 +19,7 @@ export function record(value: Json | undefined, path: Path = []): JsonObject {
   return value
 }
 
-// The Worker refuses unknown keys in every body (onExcessProperty: 'error').
+// Unknown keys in a body are errors, as on Socketo (http-api.md → Errors).
 export function onlyKeys(
   value: JsonObject,
   allowed: ReadonlyArray<string>,

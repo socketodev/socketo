@@ -1,4 +1,4 @@
-// Publish bodies (http-api.md → Publish an event), checked like the Worker's schema: unknown keys are errors.
+// Publish bodies (http-api.md → Publish an event), checked as Socketo checks them: unknown keys are errors.
 
 import { randomUUID } from 'node:crypto'
 
@@ -99,7 +99,7 @@ function pushContent(
   return content
 }
 
-// shortcut: stops at the first mistake, where the Worker lists all of them; enough for local work.
+// shortcut: stops at the first mistake, where Socketo lists all of them; enough for local work.
 function publication(
   value: Json | undefined,
   path: Path,

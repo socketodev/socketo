@@ -9,7 +9,8 @@ import { webSocketRouter } from './routes/websocket'
 
 const app = new Hono<HonoContext>()
 
-app.use(cors())
+// Browsers may call the Pusher REST API; /migrate is for an operator's curl only.
+app.use('/apps/*', cors())
 
 app.route('/app', webSocketRouter)
 app.route('/apps', appsRouter)

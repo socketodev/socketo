@@ -1,7 +1,7 @@
 import { defineConfig } from 'rolldown'
 
 export default defineConfig({
-  input: ['src/index.ts', 'src/worker.ts'],
+  input: 'src/index.ts',
   output: {
     dir: 'dist',
     format: 'esm',
