@@ -2,6 +2,7 @@ import readline from 'node:readline'
 
 import type { JsonValue } from '@socketo/core'
 
+import { HttpError } from './push/http.ts'
 import type { SocketoServer } from './worker.js'
 
 const DIM = '\x1b[2m'
@@ -26,6 +27,25 @@ export const COMMANDS: CommandDef[] = [
     aliases: ['/t', '/event'],
     usage: '/trigger <channel> <event> [data]',
     description: 'Trigger an event to a channel (JSON or raw string)',
+  },
+  {
+    name: '/publish',
+    aliases: ['/pub'],
+    usage: '/publish <user_id|#topic> <event> [json_data]',
+    description:
+      "Publish with the push API: live to a connected user, else printed as a push to the user's devices",
+  },
+  {
+    name: '/token',
+    aliases: [],
+    usage: '/token <user_id>',
+    description: 'Sign a user token (one hour) for /v1/apps/{appId}/ws',
+  },
+  {
+    name: '/devices',
+    aliases: ['/d'],
+    usage: '/devices <user_id>',
+    description: "List a user's registered devices",
   },
   {
     name: '/channels',
@@ -126,6 +146,76 @@ async function handleTrigger(server: SocketoServer, args: string[]) {
     )
   } catch (err) {
     console.log(`${RED}Failed to trigger event: ${err}${RESET}`)
+  }
+}
+
+function handlePublish(server: SocketoServer, args: string[]) {
+  const target = args[0]
+  const event = args[1]
+  if (!target || !event) {
+    console.log(
+      `${RED}Usage: /publish <user_id|#topic> <event> [json_data]${RESET}`,
+    )
+    console.log(
+      `${DIM}Example: /publish u_123 order.shipped {"orderId": "o_1"}${RESET}`,
+    )
+    return
+  }
+  const data = parseData(args.slice(2).join(' '))
+  const to = target.startsWith('#')
+    ? { topic: target.slice(1) }
+    : { userId: target }
+  try {
+    // With a push, so a user who is not connected shows what their phones would get.
+    const [eventId] = server.publishPush({
+      to,
+      event,
+      data,
+      push: { title: event, body: JSON.stringify(data) },
+    })
+    console.log(
+      `${GREEN}✔ Published '${event}' to ${target} (${eventId})${RESET}`,
+    )
+  } catch (err) {
+    // An HttpError names the field: data: Expected an object.
+    const path =
+      err instanceof HttpError ? err.errors[0]?.path?.join('.') : undefined
+    const message = err instanceof Error ? err.message : String(err)
+    console.log(
+      `${RED}Failed to publish: ${path ? `${path}: ` : ''}${message}${RESET}`,
+    )
+  }
+}
+
+function handleToken(server: SocketoServer, userId: string | undefined) {
+  if (!userId) {
+    console.log(`${RED}Usage: /token <user_id>${RESET}`)
+    return
+  }
+  const token = server.createUserToken(userId)
+  console.log(token)
+  console.log(
+    `${DIM}ws://localhost:${server.port}/v1/apps/${server.appId}/ws?protocol=7&token=${token}${RESET}`,
+  )
+}
+
+function handleDevices(server: SocketoServer, userId: string | undefined) {
+  if (!userId) {
+    console.log(`${RED}Usage: /devices <user_id>${RESET}`)
+    return
+  }
+  const devices = server.userDevices(userId)
+  if (devices.length === 0) {
+    console.log(`${DIM}No devices for '${userId}'.${RESET}`)
+    return
+  }
+  console.log(
+    `${PRIMARY_BOLD}Devices of '${userId}' (${devices.length}):${RESET}`,
+  )
+  for (const d of devices) {
+    console.log(
+      `  📱 ${d.deviceId} ${d.platform} ${d.provider}${d.sandbox ? ' sandbox' : ''}`,
+    )
   }
 }
 
@@ -386,6 +476,17 @@ export function startInteractiveRepl(
         case 't':
         case 'event':
           await handleTrigger(server, args)
+          break
+        case 'publish':
+        case 'pub':
+          handlePublish(server, args)
+          break
+        case 'token':
+          handleToken(server, args[0])
+          break
+        case 'devices':
+        case 'd':
+          handleDevices(server, args[0])
           break
         case 'channels':
         case 'c':

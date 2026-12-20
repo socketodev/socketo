@@ -3,7 +3,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { isJsonObject, parseJson } from './json.ts'
-import type { Json } from './json.ts'
+import type { Json, JsonObject } from './json.ts'
 
 const MAX_LIFETIME_SECONDS = 24 * 60 * 60
 
@@ -29,6 +29,22 @@ export function secretMatches(given: string, secret: string): boolean {
   const a = Buffer.from(given)
   const b = Buffer.from(secret)
   return a.length === b.length && timingSafeEqual(a, b)
+}
+
+// A user token as the SDKs sign it, for the REPL's /token: one hour.
+export function signUserToken(
+  userId: string,
+  appId: string,
+  secret: string,
+): string {
+  const iat = Math.floor(Date.now() / 1000)
+  const part = (value: JsonObject) =>
+    Buffer.from(JSON.stringify(value)).toString('base64url')
+  const unsigned = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: userId, app: appId, iat, exp: iat + 3600 })}`
+  const signature = createHmac('sha256', secret)
+    .update(unsigned)
+    .digest('base64url')
+  return `${unsigned}.${signature}`
 }
 
 // start.md → User token: HS256 signed with the app secret; sub 1–128 characters, app the app id, exp in the

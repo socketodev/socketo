@@ -10,8 +10,11 @@ import type { RealtimeNamespace } from '@socketo/core'
 import { handleHttp } from './http.ts'
 import type { App } from './http.ts'
 import { Hub } from './hub.ts'
+import type { Json } from './json.ts'
+import { readPublish } from './publish.ts'
 import { apiRoutes } from './routes.ts'
 import { State } from './state.ts'
+import type { Device } from './state.ts'
 
 export type { App as PushApp } from './http.ts'
 
@@ -20,6 +23,9 @@ export interface PushServer {
   readonly owns: (url: string | undefined) => boolean
   readonly request: (req: IncomingMessage, res: ServerResponse) => void
   readonly upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => void
+  // The REPL's: a publish body as POST /publish takes it (throws its HttpError), and a user's devices.
+  readonly publish: (body: Json) => ReadonlyArray<string>
+  readonly devices: (userId: string) => ReadonlyArray<Device>
 }
 
 // namespace: the Pusher side's, so a socket on either path gets the app's publishes.
@@ -33,5 +39,11 @@ export function createPushServer(
     owns: (url) => /^\/(v1|local)\//.test(url ?? '/'),
     request: handleHttp(apiRoutes(state, hub), app),
     upgrade: (req, socket, head) => hub.upgrade(req, socket, head),
+    publish: (body) =>
+      readPublish(body).publications.map((publication) => {
+        hub.publish(publication)
+        return publication.eventId
+      }),
+    devices: (userId) => state.userDevices(userId),
   }
 }

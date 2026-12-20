@@ -101,6 +101,15 @@ Interactive Commands (Type / to filter, Tab to complete):
   /trigger <channel> <event> [data]  (alias: /t, /event)
     Trigger an event to a channel (JSON or raw string)
 
+  /publish <user_id|#topic> <event> [json_data]  (alias: /pub)
+    Publish with the push API: live to a connected user, else printed as a push to the user's devices
+
+  /token <user_id>
+    Sign a user token (one hour) for /v1/apps/{appId}/ws
+
+  /devices <user_id>                 (alias: /d)
+    List a user's registered devices
+
   /channels                          (alias: /c, /list)
     List all active channels with subscriber counts
 

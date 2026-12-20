@@ -20,7 +20,13 @@ import {
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 
-import { createPushServer, type PushApp } from './push/server.ts'
+import { signUserToken } from './push/auth.ts'
+import type { Json } from './push/json.ts'
+import {
+  createPushServer,
+  type PushApp,
+  type PushServer,
+} from './push/server.ts'
 
 // Pusher's limits, so an event that passes here also passes on a hosted server.
 const BATCH_LIMIT = 10
@@ -138,6 +144,7 @@ export class SocketoServer {
   public readonly push: PushApp
   public logger: Logger
   private readonly namespace: RealtimeNamespace
+  private readonly pushServer: PushServer
   private readonly timers = new Map<
     string,
     {
@@ -248,6 +255,7 @@ export class SocketoServer {
     }
 
     this.namespace = new RealtimeNamespace(policy, hooks)
+    this.pushServer = createPushServer(this.push, this.namespace)
   }
 
   public log(...args: unknown[]): void {
@@ -598,6 +606,19 @@ export class SocketoServer {
     return app
   }
 
+  // The push API's, for the REPL: POST /publish's body, the event ids.
+  publishPush(body: Json): ReadonlyArray<string> {
+    return this.pushServer.publish(body)
+  }
+
+  userDevices(userId: string) {
+    return this.pushServer.devices(userId)
+  }
+
+  createUserToken(userId: string): string {
+    return signUserToken(userId, this.push.appId, this.push.secret)
+  }
+
   async listen(): Promise<void> {
     const { WebSocketServer } = await import('ws')
     const port = this.port
@@ -605,7 +626,7 @@ export class SocketoServer {
     const app = this.createApp()
     const appKey = this.appKey
 
-    const push = createPushServer(this.push, this.namespace)
+    const push = this.pushServer
     const pusher = getRequestListener(app.fetch)
     const httpServer = createHttpServer((request, response) =>
       push.owns(request.url)
