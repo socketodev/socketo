@@ -791,11 +791,15 @@ export class CoreClient {
       this.#setState('idle')
       return
     }
-    // Reconnect at once, with a new token: the backend decides whether the user may come back.
+    // Reconnect at once, with a new token: the backend decides whether the user may come back. A
+    // second one before signin_success backs off, so a server that keeps closing is no loop.
     if (code >= 4200 && code < 4300) {
-      this.#attempt = 0
-      void this.#connect(true)
-      return
+      this.#token = undefined
+      if (this.#attempt === 0) {
+        this.#attempt = 1
+        void this.#connect(true)
+        return
+      }
     }
     this.#backoff()
   }
