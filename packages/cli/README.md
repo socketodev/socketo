@@ -45,7 +45,6 @@ Options:
   --disable-client-events      Disable client-triggered events (client-*)
   --socket-id <id>             Exclude socket from broadcast (trigger)
   --user-id <id>               User ID for presence channels (subscribe)
-  --presence                   Include presence data (subscribe)
   -h, --help                   Show this help message
 ```
 

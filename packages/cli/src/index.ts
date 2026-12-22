@@ -21,7 +21,7 @@ interface AuthResponse {
 }
 
 interface ChannelsInfoResponse {
-  channels: Record<string, { subscription_count?: number }>
+  channels: Record<string, { subscription_count?: number; user_count?: number }>
 }
 
 interface TriggerRequestBody {
@@ -82,7 +82,6 @@ Options:
   --disable-client-events           Disable client-triggered events (client-*)
   --socket-id <id>                  Exclude socket from broadcast (trigger)
   --user-id <id>                    User ID for presence channels (subscribe)
-  --presence                        Include presence data (subscribe)
   -h, --help                        Show this help message
 `)
 }
@@ -188,7 +187,6 @@ async function cmdSubscribe(
   port: number,
   appKey: string,
   appSecret: string,
-  isPresence: boolean,
   userId: string,
 ) {
   if (!channel) {
@@ -221,13 +219,9 @@ async function cmdSubscribe(
         ) as ConnectionData
         const socketId = connData.socket_id
 
-        const channelData =
-          isPresence || channel.startsWith('presence-')
-            ? JSON.stringify({
-                user_id: userId,
-                user_info: { name: userId },
-              })
-            : undefined
+        const channelData = channel.startsWith('presence-')
+          ? JSON.stringify({ user_id: userId, user_info: { name: userId } })
+          : undefined
 
         const subscribePayload: SubscribePayload = { channel }
 
@@ -366,6 +360,24 @@ async function cmdInfo(
   const body = (await res.json()) as ChannelsInfoResponse
   const channels = Object.keys(body.channels || {})
 
+  // A presence channel has a user_count instead, given only for a presence- prefix.
+  let presence: ChannelsInfoResponse['channels'] = {}
+  if (channels.some((channel) => channel.startsWith('presence-'))) {
+    const members = await restRequest(
+      host,
+      port,
+      `/apps/${appKey}/channels`,
+      appKey,
+      {
+        query: { info: 'user_count', filter_by_prefix: 'presence-' },
+        secret: appSecret,
+      },
+    )
+    if (!members.ok) await exitWithError(members)
+    // SAFETY: the same response as above, with user_count.
+    presence = ((await members.json()) as ChannelsInfoResponse).channels
+  }
+
   console.log(`
   Server: ws://${host}:${port}
   App key: ${appKey}
@@ -375,12 +387,14 @@ async function cmdInfo(
   if (channels.length > 0) {
     console.log('  Active Channels:')
     for (const ch of channels) {
-      const count = body.channels[ch]?.subscription_count ?? '?'
-      const prefix = ch.startsWith('presence-')
-        ? '👥'
-        : ch.startsWith('private-')
-          ? '🔒'
-          : '📡'
+      if (ch.startsWith('presence-')) {
+        console.log(
+          `    👥 ${ch}  (${presence[ch]?.user_count ?? 0} member(s))`,
+        )
+        continue
+      }
+      const prefix = ch.startsWith('private-') ? '🔒' : '📡'
+      const count = body.channels[ch]?.subscription_count ?? 0
       console.log(`    ${prefix} ${ch}  (${count} subscriber(s))`)
     }
   } else {
@@ -427,7 +441,7 @@ async function cmdPresence(
   const res = await restRequest(
     host,
     port,
-    `/apps/${appKey}/channels/${channel}/users`,
+    `/apps/${appKey}/channels/${encodeURIComponent(channel)}/users`,
     appKey,
     { secret: appSecret },
   )
@@ -465,7 +479,7 @@ async function cmdTerminate(
   const res = await restRequest(
     host,
     port,
-    `/apps/${appKey}/users/${userId}/terminate_connections`,
+    `/apps/${appKey}/users/${encodeURIComponent(userId)}/terminate_connections`,
     appKey,
     { method: 'POST', secret: appSecret },
   )
@@ -516,27 +530,38 @@ server.trigger('my-channel', 'my-event', { hello: 'world' })
 
 // --- Main CLI Entrypoint ---
 
-const parsed = parseArgs({
-  args: process.argv.slice(2),
-  allowPositionals: true,
-  strict: false,
-  options: {
-    host: { type: 'string', short: 'H' },
-    port: { type: 'string', short: 'p' },
-    'app-id': { type: 'string', short: 'i' },
-    'app-key': { type: 'string', short: 'k' },
-    'app-secret': { type: 'string', short: 's' },
-    webhook: { type: 'string', short: 'w' },
-    'webhook-url': { type: 'string' },
-    'webhook-events': { type: 'string' },
-    'socket-id': { type: 'string' },
-    'user-id': { type: 'string' },
-    presence: { type: 'boolean' },
-    'disable-client-events': { type: 'boolean' },
-    verbose: { type: 'boolean', short: 'v' },
-    help: { type: 'boolean', short: 'h' },
-  },
-})
+function parseCommandLine() {
+  try {
+    return parseArgs({
+      args: process.argv.slice(2),
+      allowPositionals: true,
+      options: {
+        host: { type: 'string', short: 'H' },
+        port: { type: 'string', short: 'p' },
+        'app-id': { type: 'string', short: 'i' },
+        'app-key': { type: 'string', short: 'k' },
+        'app-secret': { type: 'string', short: 's' },
+        webhook: { type: 'string', short: 'w' },
+        'webhook-url': { type: 'string' },
+        'webhook-events': { type: 'string' },
+        'socket-id': { type: 'string' },
+        'user-id': { type: 'string' },
+        'disable-client-events': { type: 'boolean' },
+        verbose: { type: 'boolean', short: 'v' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    // An unknown option, or one without its value.
+    console.error(
+      `Error: ${error instanceof Error ? error.message : String(error)}`,
+    )
+    console.error('See the options with: socketo help')
+    process.exit(1)
+  }
+}
+
+const parsed = parseCommandLine()
 
 const rawCommand = parsed.positionals[0]
 const host = isStringValue(parsed.values.host)
@@ -574,7 +599,6 @@ const socketId = isStringValue(parsed.values['socket-id'])
 const userId = isStringValue(parsed.values['user-id'])
   ? parsed.values['user-id']
   : 'user-1'
-const isPresence = parsed.values.presence === true
 const enableClientEvents = parsed.values['disable-client-events'] !== true
 const verbose = parsed.values.verbose === true
 
@@ -620,7 +644,6 @@ switch (command) {
       port,
       appKey,
       appSecret,
-      isPresence,
       userId,
     )
     break
