@@ -9,5 +9,6 @@ export default defineConfig({
     cleanDir: true,
   },
   platform: 'node',
-  external: ['ws'],
+  // The dependencies are installed with their licenses; only @socketo/core is bundled.
+  external: ['ws', '@hono/node-server', /^hono(\/|$)/],
 })

@@ -110,7 +110,7 @@ Dispatched as HTTP `POST` with standard Pusher headers:
 - `X-Pusher-Key: <app_key>`
 - `X-Pusher-Signature: <hmac_sha256_hex(body, app_secret)>`
 
-Each event is sent in a request of its own. A request that fails is sent once more, 1 second later.
+Events raised at the same moment, such as those of one closing connection, come together in one request: read the whole `events` array. A request that gets no answer, `429` or `5xx` is sent once more, 1 second later, with the same body.
 
 Payload format:
 

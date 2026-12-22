@@ -244,7 +244,7 @@ Connection state survives indefinitely in-memory. Channels, members, and user da
 
 **CORS**
 
-All HTTP endpoints return `Access-Control-Allow-Origin: *`.
+The Pusher REST API (`/apps/*`) returns `Access-Control-Allow-Origin: *`. The push API under `/v1` does not: call it from your backend or a native app.
 
 ## Not Supported
 
