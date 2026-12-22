@@ -4,7 +4,12 @@ import { createHmac } from 'node:crypto'
 
 import {
   invalidInfoAttribute,
+  isRecord,
   isStringValue,
+  isValidChannelName,
+  isValidEventName,
+  isValidSocketId,
+  type JsonObject,
   type JsonValue,
   verifyRestAuth,
 } from '@socketo/core'
@@ -18,9 +23,43 @@ const BATCH_LIMIT = 10
 const CHANNEL_LIMIT = 100
 const MAX_DATA_BYTES = 10_240
 
-function dataTooLarge(data: JsonValue | undefined): boolean {
-  const text = isStringValue(data) ? data : JSON.stringify(data ?? {})
-  return Buffer.byteLength(text) > MAX_DATA_BYTES
+interface TriggerEvent {
+  name: string
+  channels: string[]
+  data: string
+  socket_id?: string
+  info?: string
+}
+
+// An event of /events or /batch_events with its channels, checked as the self-hosted server checks
+// it; or why it is refused.
+function readEvent(
+  event: JsonObject,
+  channels: JsonValue[],
+): TriggerEvent | { error: string } {
+  const { name, data, socket_id, info } = event
+  if (!isStringValue(name) || !isValidEventName(name)) {
+    return { error: 'Invalid event name' }
+  }
+  const names = channels
+    .filter(isStringValue)
+    .filter((channel) => isValidChannelName(channel))
+  if (names.length !== channels.length) return { error: 'Invalid channel name' }
+  if (!isStringValue(data)) return { error: 'Data must be a string' }
+  if (Buffer.byteLength(data) > MAX_DATA_BYTES) {
+    return { error: `Data is over ${MAX_DATA_BYTES} bytes` }
+  }
+  if (
+    socket_id !== undefined &&
+    !(isStringValue(socket_id) && isValidSocketId(socket_id))
+  ) {
+    return { error: 'Invalid socket_id' }
+  }
+  if (info !== undefined && !isStringValue(info))
+    return { error: 'Invalid info' }
+  const invalidAttr = invalidInfoAttribute(info)
+  if (invalidAttr) return { error: `Invalid info attribute: ${invalidAttr}` }
+  return { name, channels: names, data, socket_id, info }
 }
 
 function ts(): string {
@@ -29,7 +68,7 @@ function ts(): string {
 
 type HonoEnv = {
   Variables: {
-    parsedBody: unknown
+    parsedBody: JsonValue
   }
 }
 
@@ -42,28 +81,6 @@ interface AuthRequestBody {
   socket_id?: string
   channel_name?: string
   channel_data?: string
-}
-
-interface TriggerRequestBody {
-  name?: string
-  channels?: string[]
-  channel?: string
-  data?: JsonValue
-  socket_id?: string
-  info?: string
-}
-
-interface BatchEventItem {
-  name?: string
-  channel?: string
-  channels?: string[]
-  data?: JsonValue
-  socket_id?: string
-  info?: string
-}
-
-interface BatchRequestBody {
-  batch?: BatchEventItem[]
 }
 
 export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
@@ -155,20 +172,16 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
   })
 
   // Single / Multi-channel Events Trigger
-  app.post('/apps/:id/events', async (c) => {
-    // SAFETY: parsedBody is populated by body parsing middleware and validated structurally below.
-    const body = (c.get('parsedBody') ?? {}) as TriggerRequestBody
-    const { name, channels, channel, data, socket_id, info } = body
+  app.post('/apps/:id/events', (c) => {
+    const body = c.get('parsedBody')
+    if (!isRecord(body)) return c.json({ error: 'Invalid payload' }, 400)
+    const { channel, channels } = body
 
-    if (channel && channels) {
+    if (channel !== undefined && channels !== undefined) {
       return c.json({ error: 'Cannot provide both channel and channels' }, 400)
     }
-
-    const chanList = channels ?? (channel ? [channel] : [])
-    if (!name || chanList.length === 0) {
-      return c.json({ error: 'Invalid payload' }, 400)
-    }
-    if (channels && channels.length === 0) {
+    const chanList = channels ?? (channel === undefined ? [] : [channel])
+    if (!Array.isArray(chanList) || chanList.length === 0) {
       return c.json({ error: 'At least one channel must be specified' }, 400)
     }
     if (chanList.length > CHANNEL_LIMIT) {
@@ -177,31 +190,14 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
         400,
       )
     }
-    if (dataTooLarge(data)) {
-      return c.json({ error: `Data is over ${MAX_DATA_BYTES} bytes` }, 400)
-    }
+    const event = readEvent(body, chanList)
+    if ('error' in event) return c.json(event, 400)
 
-    const invalidAttr = invalidInfoAttribute(info)
-    if (invalidAttr) {
-      return c.json({ error: `Invalid info attribute: ${invalidAttr}` }, 400)
-    }
+    const result = namespace.trigger(event)
 
-    const result = await namespace.trigger({
-      name,
-      channels: chanList,
-      data: data ?? {},
-      socket_id,
-      info,
-    })
-
-    if (server.verbose) {
-      server.log(
-        `[${ts()}] trigger    ${name} → ${chanList.join(', ')}`,
-        data ?? '',
-      )
-    } else {
-      server.log(`[${ts()}] trigger    ${name} → ${chanList.join(', ')}`)
-    }
+    const line = `[${ts()}] trigger    ${event.name} → ${event.channels.join(', ')}`
+    if (server.verbose) server.log(line, event.data)
+    else server.log(line)
 
     if (result.channels) {
       return c.json({ channels: result.channels })
@@ -211,12 +207,11 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
   })
 
   // Batch Events Trigger
-  app.post('/apps/:id/batch_events', async (c) => {
-    // SAFETY: parsedBody is populated by body parsing middleware and validated structurally below.
-    const body = (c.get('parsedBody') ?? {}) as BatchRequestBody
-    const batch = body.batch
+  app.post('/apps/:id/batch_events', (c) => {
+    const body = c.get('parsedBody')
+    const batch = isRecord(body) ? body.batch : undefined
 
-    if (!batch || !Array.isArray(batch)) {
+    if (!Array.isArray(batch)) {
       return c.json({ error: 'Batch must be an array' }, 400)
     }
     if (batch.length === 0) {
@@ -229,54 +224,30 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
       )
     }
 
-    for (const event of batch) {
-      if (!event.name) {
-        return c.json({ error: 'Every event in batch requires a name' }, 400)
-      }
-      if (!event.channel) {
+    const events: Array<Omit<TriggerEvent, 'channels'> & { channel: string }> =
+      []
+    for (const item of batch) {
+      if (!isRecord(item) || item.channel === undefined) {
         return c.json({ error: 'Every event in batch requires a channel' }, 400)
       }
-      if (event.channels) {
+      if (item.channels !== undefined) {
         return c.json(
           { error: 'Batch events only support single channel' },
           400,
         )
       }
-      const invalidAttr = invalidInfoAttribute(event.info)
-      if (invalidAttr) {
-        return c.json({ error: `Invalid info attribute: ${invalidAttr}` }, 400)
-      }
-      if (dataTooLarge(event.data)) {
-        return c.json({ error: `Data is over ${MAX_DATA_BYTES} bytes` }, 400)
-      }
+      const event = readEvent(item, [item.channel])
+      if ('error' in event) return c.json(event, 400)
+      const { channels, ...rest } = event
+      for (const channel of channels) events.push({ ...rest, channel })
     }
 
-    const result = await namespace.triggerBatch({
-      batch: batch
-        .filter(
-          (item): item is typeof item & { name: string; channel: string } =>
-            Boolean(item.name && item.channel),
-        )
-        .map((item) => ({
-          name: item.name,
-          channel: item.channel,
-          data: item.data ?? {},
-          socket_id: item.socket_id,
-          info: item.info,
-        })),
-    })
+    const result = namespace.triggerBatch({ batch: events })
 
-    if (server.verbose) {
-      for (const event of batch) {
-        server.log(
-          `[${ts()}] batch      ${event.name} → ${event.channel}`,
-          event.data ?? '',
-        )
-      }
-    } else {
-      for (const event of batch) {
-        server.log(`[${ts()}] batch      ${event.name} → ${event.channel}`)
-      }
+    for (const event of events) {
+      const line = `[${ts()}] batch      ${event.name} → ${event.channel}`
+      if (server.verbose) server.log(line, event.data)
+      else server.log(line)
     }
 
     return c.json(result)

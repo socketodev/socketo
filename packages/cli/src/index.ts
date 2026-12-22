@@ -27,7 +27,7 @@ interface ChannelsInfoResponse {
 interface TriggerRequestBody {
   name: string
   channel: string
-  data: JsonValue
+  data: string
   socket_id?: string
 }
 
@@ -87,17 +87,17 @@ Options:
 `)
 }
 
-function parseTriggerData(value: string | undefined): JsonValue {
-  if (!value) return {}
+// An event's data is text, as Pusher's libraries send it.
+function triggerData(value: string | undefined): string {
+  if (!value) return '{}'
   try {
-    // SAFETY: JSON.parse on CLI argument parses JSON conforming to JsonValue.
-    return JSON.parse(value) as JsonValue
+    JSON.parse(value)
   } catch {
     console.warn(
       'Warning: Could not parse data as JSON, sending as raw string.',
     )
-    return value
   }
+  return value
 }
 
 async function restRequest(
@@ -330,7 +330,7 @@ async function cmdTrigger(
     process.exit(1)
   }
 
-  const data = parseTriggerData(rawData)
+  const data = triggerData(rawData)
   const body: TriggerRequestBody = { name: eventName, channel, data }
   if (socketId) body.socket_id = socketId
 
