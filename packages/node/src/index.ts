@@ -203,8 +203,15 @@ export class PushClient {
     options: { expiresIn?: number } = {},
   ): Promise<Result<string>> {
     const expiresIn = options.expiresIn ?? 3600
-    if (!(expiresIn > 0 && expiresIn <= MAX_TOKEN_SECONDS)) {
-      return invalidArgument(`expiresIn must be 1–${MAX_TOKEN_SECONDS} seconds`)
+    // The server refuses a token whose exp is not an integer.
+    if (
+      !Number.isInteger(expiresIn) ||
+      expiresIn < 1 ||
+      expiresIn > MAX_TOKEN_SECONDS
+    ) {
+      return invalidArgument(
+        `expiresIn must be a whole number of seconds, 1–${MAX_TOKEN_SECONDS}`,
+      )
     }
     if (userId.length === 0 || userId.length > MAX_USER_ID_LENGTH) {
       return invalidArgument(

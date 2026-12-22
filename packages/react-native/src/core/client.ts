@@ -602,15 +602,25 @@ export class CoreClient {
     return value
   }
 
-  // undefined when no response came (reported as a network error).
+  // undefined when no request could be made or no response came (reported as token or network).
   async #http(method: string, path: string, body?: string) {
+    let token: string
+    try {
+      token = await this.#userToken(false)
+    } catch (error) {
+      this.#error(
+        'token',
+        error instanceof Error ? error.message : String(error),
+      )
+      return undefined
+    }
     try {
       const response = await fetch(
         `${this.#baseUrl}/v1/apps/${this.#options.appId}${path}`,
         {
           method,
           headers: {
-            Authorization: `Bearer ${await this.#userToken(false)}`,
+            Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
           },
           body,
