@@ -6,7 +6,12 @@ import type { JsonValue } from '@socketo/core'
 import { isStringValue, signRestRequest } from '@socketo/core'
 
 import { startInteractiveRepl } from './repl.js'
-import { DEFAULT_APP_ID, DEFAULT_APP_SECRET, SocketoServer } from './worker.js'
+import {
+  DEFAULT_APP_ID,
+  DEFAULT_APP_SECRET,
+  SocketoServer,
+  urlHost,
+} from './worker.js'
 
 const DEFAULT_PORT = 8787
 const DEFAULT_HOST = 'localhost'
@@ -583,8 +588,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   process.exit(1)
 }
 
-// The address client commands reach the server on: a wildcard bind is reached on localhost.
-const clientHost = host === '0.0.0.0' ? 'localhost' : host
+// The address client commands reach the server on.
+const clientHost = urlHost(host)
 const command = rawCommand ?? 'start'
 
 switch (command) {

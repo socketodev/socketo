@@ -49,6 +49,13 @@ export interface ServerOptions {
 export const DEFAULT_APP_ID = 'app_local'
 export const DEFAULT_APP_SECRET = 'sk_local_dev'
 
+// The host as clients on this computer write it in a URL: a wildcard bind is reached on localhost,
+// an IPv6 address goes in brackets.
+export function urlHost(host: string): string {
+  if (host === '0.0.0.0' || host === '::') return 'localhost'
+  return host.includes(':') ? `[${host}]` : host
+}
+
 function ts(): string {
   return new Date().toISOString().slice(11, 19)
 }
@@ -252,7 +259,13 @@ export class SocketoServer {
         push.upgrade(request, socket, head)
         return
       }
-      const url = new URL(request.url || '/', `http://${host}:${port}`)
+      // A target like '//' is no URL; thrown here, it would end the process.
+      const target = request.url ?? '/'
+      if (!URL.canParse(target, 'http://localhost')) {
+        socket.destroy()
+        return
+      }
+      const url = new URL(target, 'http://localhost')
       const match = url.pathname.match(/^\/app\/([^/]+)$/)
 
       if (!match) {
@@ -438,7 +451,7 @@ export class SocketoServer {
     const PRIMARY_BOLD = '\x1b[1;38;2;0;150;137m'
     const RESET = '\x1b[0m'
 
-    const displayHost = this.host === '0.0.0.0' ? 'localhost' : this.host
+    const displayHost = urlHost(this.host)
     const wsUrl = `ws://${displayHost}:${this.port}`
     const restUrl = `http://${displayHost}:${this.port}`
 

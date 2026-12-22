@@ -3,7 +3,7 @@ import readline from 'node:readline'
 import type { JsonValue } from '@socketo/core'
 
 import { HttpError } from './push/http.ts'
-import type { SocketoServer } from './worker.js'
+import { type SocketoServer, urlHost } from './worker.js'
 
 const DIM = '\x1b[2m'
 const GREEN = '\x1b[32m'
@@ -299,7 +299,7 @@ async function handleTerminate(
 }
 
 function handleInfo(server: SocketoServer) {
-  const displayHost = server.host === '0.0.0.0' ? 'localhost' : server.host
+  const displayHost = urlHost(server.host)
   const uptimeSec = Math.floor((Date.now() - server.getStartTime()) / 1000)
   const hours = Math.floor(uptimeSec / 3600)
   const mins = Math.floor((uptimeSec % 3600) / 60)
