@@ -132,6 +132,26 @@ function publication(
       path,
     )
   }
+  // The APNs limit, whose body holds data as JSON text: its quotes are escaped.
+  if (push !== undefined) {
+    const notification = {
+      aps: {
+        alert: { title: push.title, body: push.body },
+        category: push.category,
+      },
+      eventId,
+      event,
+      payload: JSON.stringify(data),
+      topic: 'topic' in to ? to.topic : undefined,
+    }
+    if (Buffer.byteLength(JSON.stringify(notification)) > MAX_EVENT_BYTES) {
+      throw new HttpError(
+        400,
+        `The notification is over ${MAX_EVENT_BYTES} bytes with data as JSON text`,
+        path,
+      )
+    }
+  }
   return push === undefined
     ? { to, event, data, eventId, ts }
     : { to, event, data, push, eventId, ts }
