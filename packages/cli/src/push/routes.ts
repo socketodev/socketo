@@ -3,7 +3,7 @@
 import { HttpError } from './http.ts'
 import type { Route } from './http.ts'
 import type { Hub } from './hub.ts'
-import type { JsonObject } from './json.ts'
+import type { Json, JsonObject } from './json.ts'
 import { readPublish } from './publish.ts'
 import type { PushTarget, State } from './state.ts'
 import {
@@ -20,17 +20,70 @@ import {
 const DEVICE_BODY_BYTES = 8192
 const RECEIPTS_BODY_BYTES = 16_384
 const MAX_RECEIPTS = 100
+const MAX_IMPORT_DEVICES = 100
 const PUSH_TARGET_KEYS = ['token', 'provider', 'sandbox']
 
+type Path = ReadonlyArray<string | number>
+
 // start.md → Register the device: provider defaults to fcm; sandbox counts for APNs tokens only.
-function pushTarget(body: JsonObject): PushTarget {
-  const token = text(body.token, ['token'], { min: 1, max: 4096 })
+function pushTarget(body: JsonObject, path: Path = []): PushTarget {
+  const token = text(body.token, [...path, 'token'], { min: 1, max: 4096 })
   const provider =
     body.provider === undefined
       ? 'fcm'
-      : oneOf(body.provider, ['fcm', 'apns'], ['provider'])
-  const sandbox = optionalBoolean(body.sandbox, ['sandbox']) ?? false
+      : oneOf(body.provider, ['fcm', 'apns'], [...path, 'provider'])
+  const sandbox = optionalBoolean(body.sandbox, [...path, 'sandbox']) ?? false
   return { token, provider, sandbox: provider === 'apns' && sandbox }
+}
+
+// A device's platform and push target, among the body's other allowed keys.
+function newDevice(
+  fields: JsonObject,
+  otherKeys: ReadonlyArray<string> = [],
+  path: Path = [],
+) {
+  onlyKeys(fields, [...otherKeys, 'platform', ...PUSH_TARGET_KEYS], path)
+  const platform = oneOf(
+    fields.platform,
+    ['android', 'ios'],
+    [...path, 'platform'],
+  )
+  const target = pushTarget(fields, path)
+  if (target.provider === 'apns' && platform !== 'ios') {
+    throw new HttpError(400, 'provider apns is for ios only', path)
+  }
+  return { platform, target }
+}
+
+function importedDevice(value: Json | undefined, path: Path = []) {
+  const fields = record(value, path)
+  const userId = text(fields.userId, [...path, 'userId'], USER_ID)
+  return { userId, ...newDevice(fields, ['userId'], path) }
+}
+
+// One device, or { devices: [...] }: a batch is checked whole before anything is imported.
+function readImport(value: Json | undefined) {
+  const body = record(value)
+  if (!('devices' in body)) {
+    return { batch: false, devices: [importedDevice(body)] }
+  }
+  onlyKeys(body, ['devices'])
+  const { devices } = body
+  if (
+    !Array.isArray(devices) ||
+    devices.length < 1 ||
+    devices.length > MAX_IMPORT_DEVICES
+  ) {
+    throw new HttpError(400, `Expected 1–${MAX_IMPORT_DEVICES} devices`, [
+      'devices',
+    ])
+  }
+  return {
+    batch: true,
+    devices: devices.map((device, index) =>
+      importedDevice(device, ['devices', index]),
+    ),
+  }
 }
 
 function param(value: string | undefined): string {
@@ -84,20 +137,25 @@ export function apiRoutes(state: State, hub: Hub): Array<Route> {
       auth: 'user',
       maxBody: DEVICE_BODY_BYTES,
       handle: ({ body, userId }) => {
-        const fields = record(body)
-        onlyKeys(fields, ['platform', ...PUSH_TARGET_KEYS])
-        const platform = oneOf(
-          fields.platform,
-          ['android', 'ios'],
-          ['platform'],
-        )
-        const target = pushTarget(fields)
-        if (target.provider === 'apns' && platform !== 'ios') {
-          throw new HttpError(400, 'provider apns is for ios only')
-        }
+        const { platform, target } = newDevice(record(body))
         return {
           status: 201,
           data: { deviceId: state.registerDevice(userId, platform, target) },
+        }
+      },
+    },
+    {
+      method: 'POST',
+      path: /^\/devices\/import$/,
+      auth: 'server',
+      handle: ({ body }) => {
+        const { batch, devices } = readImport(body)
+        const deviceIds = devices.map(({ userId, platform, target }) =>
+          state.importDevice(userId, platform, target),
+        )
+        return {
+          status: 201,
+          data: batch ? { deviceIds } : { deviceId: deviceIds[0] },
         }
       },
     },

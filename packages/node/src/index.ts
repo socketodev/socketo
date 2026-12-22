@@ -39,6 +39,18 @@ export interface PublishEvent {
   readonly eventId?: string
 }
 
+/** A device whose push token you already have, from another push service. */
+export interface ImportedDevice {
+  readonly userId: string
+  readonly platform: 'android' | 'ios'
+  /** An FCM registration token, or an APNs device token as hex. */
+  readonly token: string
+  /** `apns` for an APNs token. Defaults to `fcm`. */
+  readonly provider?: 'fcm' | 'apns'
+  /** An APNs token of a development build. */
+  readonly sandbox?: boolean
+}
+
 /**
  * status is the HTTP status, or 0 when no response came (code `network`) or the SDK refused the
  * call (code `invalid_argument`).
@@ -263,6 +275,23 @@ export class PushClient {
 
   unsubscribe(topic: string, userId: string): Promise<ErrorResult> {
     return this.#send('DELETE', this.#subscriberPath(topic, userId))
+  }
+
+  /**
+   * Devices whose push tokens you have from another push service: one → `{ deviceId }`, an array of
+   * 1–100 → `{ deviceIds }` in the same order. `null` for a device that was not imported: its token
+   * is already registered, or the user has 20 devices. Repeat a failed call right away, but do not
+   * import an old list later: it brings back devices removed since, at a logout for example.
+   */
+  importDevices(
+    device: ImportedDevice,
+  ): Promise<Result<{ deviceId: string | null }>>
+  importDevices(
+    devices: ReadonlyArray<ImportedDevice>,
+  ): Promise<Result<{ deviceIds: Array<string | null> }>>
+  importDevices(input: ImportedDevice | ReadonlyArray<ImportedDevice>) {
+    const body = Array.isArray(input) ? { devices: input } : input
+    return this.#request('POST', '/devices/import', JSON.stringify(body))
   }
 
   /**

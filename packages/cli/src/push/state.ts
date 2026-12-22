@@ -66,6 +66,21 @@ export class State {
     return deviceId
   }
 
+  // http-api.md → Import devices: null when the token is already registered, or the user has
+  // DEVICES_PER_USER devices; nothing is taken over or removed for an import.
+  importDevice(
+    userId: string,
+    platform: Platform,
+    target: PushTarget,
+  ): string | null {
+    const known = [...this.devices.values()].some(
+      (device) => device.token === target.token,
+    )
+    return known || this.userDevices(userId).length >= DEVICES_PER_USER
+      ? null
+      : this.registerDevice(userId, platform, target)
+  }
+
   // false when the device is not this user's (or gone), or an APNs token for an Android device.
   updateDevice(userId: string, deviceId: string, target: PushTarget): boolean {
     const device = this.devices.get(deviceId)

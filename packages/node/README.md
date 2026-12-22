@@ -117,6 +117,20 @@ if (deviceId) {
 
 The app has no `deviceId` when the user has notifications off. For "log out everywhere", call `removeAllDevices(userId)`.
 
+## Import devices
+
+When you move from another push service, bring the push tokens you already have. Pass one device, or an array of up to 100:
+
+```ts
+const { data, error } = await push.importDevices([
+  { userId: 'u_1', platform: 'android', token: fcmToken, provider: 'fcm' },
+  { userId: 'u_2', platform: 'ios', token: apnsToken, provider: 'apns' },
+])
+// data.deviceIds, in the same order; null for a device that was not imported
+```
+
+[Import devices](https://socketo.dev/docs/http-api#import-devices) says when a device is not imported, and which tokens work.
+
 ## License
 
 MIT
