@@ -406,6 +406,10 @@ export class CoreClient {
 
   async #register(device: DeviceToken) {
     await this.#load()
+    // Logged out while the permission prompt was open: this user must get no more pushes here.
+    if (!this.#started) {
+      return false
+    }
     const record = {
       token: device.token,
       provider: device.provider ?? 'fcm',
