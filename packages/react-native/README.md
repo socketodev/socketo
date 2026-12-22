@@ -126,7 +126,7 @@ channelAuthorizer: async (socketId, channel) => {
 
 ## Notifications only
 
-Set `realtime: false` to receive notifications without a live connection. Events without `push` then never arrive, and the user does not count as a monthly active user.
+Set `realtime: false` to receive notifications without a live connection. Events without `push` then never arrive.
 
 Notifications now also arrive while the app is open. To show them, set a [notification handler](https://docs.expo.dev/versions/latest/sdk/notifications/) in `expo-notifications`.
 
