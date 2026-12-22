@@ -98,6 +98,8 @@ return push.authorizeChannel(socketId, channel, {
 })
 ```
 
+Sign only channels this user may join. `authorizeChannel` and `authenticateUser` throw a `TypeError` when the socket id or the channel name, which come from the client, is malformed: answer `403` then.
+
 ## Topics
 
 ```ts

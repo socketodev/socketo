@@ -1,7 +1,8 @@
 // Server SDK for Socketo (start.md → User token, http-api.md, push-setup.md). No dependencies: fetch and WebCrypto,
-// so it runs on Node 20+, Bun, Deno and Workers. Methods never throw: those with a response body
-// resolve to { data, error }, those without (204) to { error }. The constructor throws on a
-// missing appId or appSecret, so a missing env var shows at startup.
+// so it runs on Node 20+, Bun, Deno and Workers. Methods that call the API do not throw: those with
+// a response body resolve to { data, error }, those without (204) to { error }. The constructor
+// throws on a missing appId or appSecret, so a missing env var shows at startup; authenticateUser
+// and authorizeChannel reject with a TypeError on a malformed socket id or channel name.
 
 export interface PushClientOptions {
   readonly appId: string
@@ -86,7 +87,23 @@ const MAX_TOKEN_SECONDS = 24 * 60 * 60
 // The token's sub (start.md → User token).
 const MAX_USER_ID_LENGTH = 128
 const DEFAULT_TIMEOUT_MS = 10_000
+const SOCKET_ID = /^\d+\.\d+$/
+const CHANNEL_NAME = /^[\w=@,.;-]{1,164}$/
 const encoder = new TextEncoder()
+
+// Both come from the client and are signed joined by colons: unchecked, a channel named
+// ':user::{"id":"admin"}' would get a valid sign-in signature for that user.
+function checkSocketId(socketId: string) {
+  if (!SOCKET_ID.test(socketId)) {
+    throw new TypeError('Invalid socket id')
+  }
+}
+
+function checkChannel(channel: string) {
+  if (!CHANNEL_NAME.test(channel)) {
+    throw new TypeError('Invalid channel name')
+  }
+}
 
 function ok<T>(data: T): Result<T> {
   return { data, error: null }
@@ -204,11 +221,13 @@ export class PushClient {
   /**
    * The answer to a Pusher client's user sign-in (pusher-js's userAuthentication endpoint), for
    * the user your own session has logged in: `{ auth, user_data }`, returned as the endpoint's JSON.
+   * Rejects with a TypeError on a malformed socket id.
    */
   async authenticateUser<User extends { readonly id: string }>(
     socketId: string,
     user: User,
   ): Promise<{ auth: string; user_data: string }> {
+    checkSocketId(socketId)
     const userData = JSON.stringify(user)
     const hex = await this.#signHex(`${socketId}::user::${userData}`)
     return { auth: `${this.#appKey}:${hex}`, user_data: userData }
@@ -217,13 +236,16 @@ export class PushClient {
   /**
    * The answer to a channel authorization (the React Native SDK's channelAuthorizer, pusher-js's
    * channelAuthorization endpoint), once your own session allows the user on the channel. A
-   * presence channel needs the member: its user id and the info others see.
+   * presence channel needs the member: its user id and the info others see. Rejects with a TypeError
+   * on a malformed socket id or channel name.
    */
   async authorizeChannel(
     socketId: string,
     channel: string,
     member?: { readonly user_id: string; readonly user_info?: unknown },
   ): Promise<{ auth: string; channel_data?: string }> {
+    checkSocketId(socketId)
+    checkChannel(channel)
     if (member === undefined) {
       const hex = await this.#signHex(`${socketId}:${channel}`)
       return { auth: `${this.#appKey}:${hex}` }
