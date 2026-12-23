@@ -7,7 +7,7 @@ Pusher-compatible WebSocket server on Cloudflare Workers and Durable Objects. It
 | Package                             | Description                                                                       | License |
 | ----------------------------------- | --------------------------------------------------------------------------------- | ------- |
 | [`@socketo/server`](./apps/server/) | The self-hosted server, described below                                           | GPL-3.0 |
-| [`@socketo/cli`](./packages/cli/)   | Local server for development: `npx @socketo/cli start`                            | GPL-3.0 |
+| [`@socketo/cli`](./packages/cli/)   | Local server for development: `npx @socketo/cli@latest start`                     | GPL-3.0 |
 | [`@socketo/core`](./packages/core/) | The protocol's state machine and authentication, shared by the server and the CLI | GPL-3.0 |
 
 ## Deployment

@@ -5,7 +5,7 @@ Local [Socketo](https://socketo.dev) server for development, without an account.
 It needs [Node.js](https://nodejs.org/) 22 or later:
 
 ```bash
-npx @socketo/cli start
+npx @socketo/cli@latest start
 ```
 
 It listens on `localhost:8787` with one app:
@@ -44,7 +44,7 @@ A connected user gets the event live, also one signed in with `pusher:signin` th
 ## Usage
 
 ```
-npx @socketo/cli [command] [options]
+npx @socketo/cli@latest [command] [options]
 
 Commands:
   start [options]              Start the server (default when no command given)
@@ -171,7 +171,7 @@ Interactive Commands (Type / to filter, Tab to complete):
 
 ## CLI Commands
 
-The commands below talk to a running server. If it was started with another port, host, key or secret, pass them the same options. `socketo` is the command after `npm install -g @socketo/cli`; without it, write `npx @socketo/cli`.
+The commands below talk to a running server. If it was started with another port, host, key or secret, pass them the same options. `socketo` is the command after `npm install -g @socketo/cli`; without it, write `npx @socketo/cli@latest`.
 
 ### `socketo subscribe <channel>`
 
