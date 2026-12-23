@@ -1,0 +1,59 @@
+name: Publish
+
+# Publishes @socketo/cli, the only public package here, to npm when its version is pushed as a tag
+# (0.1.0). npm trusted publishing (OIDC): npmjs.com lists this file as the package's trusted
+# publisher, so no npm token is stored, and each version shows the commit it was built from.
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+
+permissions: {}
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Bun's version is package.json's packageManager.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check that the tag is the CLI's version
+        run: test "$(node -p "require('./packages/cli/package.json').version")" = "$TAG"
+
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bunx turbo run build --filter=@socketo/cli
+      - run: bun run --filter @socketo/core --filter @socketo/cli typecheck
+
+      - name: Publish, unless npm has this version
+        working-directory: packages/cli
+        run: |
+          if npm view "@socketo/cli@$TAG" version; then
+            echo "@socketo/cli@$TAG is already on npm"
+            exit 0
+          fi
+          # A full path: in a workspace, Bun writes a relative one to the workspace's root.
+          bun pm pack --ignore-scripts --filename "$RUNNER_TEMP/package.tgz"
+          npm publish "$RUNNER_TEMP/package.tgz" --access public
