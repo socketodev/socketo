@@ -48,7 +48,7 @@ interface ConnectionData {
 }
 
 interface PresenceDataPayload {
-  presence?: { count: number; ids: string[] }
+  presence?: { count: number; ids: Array<string> }
 }
 
 function showHelp() {
@@ -88,7 +88,9 @@ Options:
 
 // An event's data is text, as Pusher's libraries send it.
 function triggerData(value: string | undefined): string {
-  if (!value) return '{}'
+  if (!value) {
+    return '{}'
+  }
   try {
     JSON.parse(value)
   } catch {
@@ -152,7 +154,7 @@ async function cmdStart(
   enableClientEvents: boolean,
   verbose: boolean,
   webhookUrl?: string,
-  webhookEvents?: string[],
+  webhookEvents?: Array<string>,
 ) {
   const server = new SocketoServer({
     port,
@@ -173,12 +175,15 @@ async function cmdStart(
     startInteractiveRepl(server)
   }
 
-  const onShutdown = async () => {
+  const shutDown = async () => {
     await server.close()
     process.exit(0)
   }
-  process.on('SIGINT', onShutdown)
-  process.on('SIGTERM', onShutdown)
+  const onSignal = () => {
+    void shutDown()
+  }
+  process.on('SIGINT', onSignal)
+  process.on('SIGTERM', onSignal)
 }
 
 async function cmdSubscribe(
@@ -201,7 +206,7 @@ async function cmdSubscribe(
     console.log(`  Connected to ws://${host}:${port}`)
   })
 
-  ws.addEventListener('message', async (event) => {
+  const onMessage = async (event: MessageEvent) => {
     try {
       // SAFETY: Pusher WebSocket incoming protocol frame format.
       const msg = JSON.parse(String(event.data)) as {
@@ -230,7 +235,9 @@ async function cmdSubscribe(
             socket_id: socketId,
             channel_name: channel,
           }
-          if (channelData) authBody.channel_data = channelData
+          if (channelData) {
+            authBody.channel_data = channelData
+          }
 
           const res = await restRequest(
             host,
@@ -253,7 +260,9 @@ async function cmdSubscribe(
           subscribePayload.auth = authRes.auth
         }
 
-        if (channelData) subscribePayload.channel_data = channelData
+        if (channelData) {
+          subscribePayload.channel_data = channelData
+        }
 
         ws.send(
           JSON.stringify({
@@ -279,7 +288,9 @@ async function cmdSubscribe(
         return
       }
 
-      if (msg.event === 'pusher:pong') return
+      if (msg.event === 'pusher:pong') {
+        return
+      }
 
       const dataStr = isStringValue(msg.data)
         ? msg.data
@@ -293,6 +304,9 @@ async function cmdSubscribe(
     } catch {
       console.log(`  ${event.data}`)
     }
+  }
+  ws.addEventListener('message', (event) => {
+    void onMessage(event)
   })
 
   ws.addEventListener('error', () => {
@@ -326,7 +340,9 @@ async function cmdTrigger(
 
   const data = triggerData(rawData)
   const body: TriggerRequestBody = { name: eventName, channel, data }
-  if (socketId) body.socket_id = socketId
+  if (socketId) {
+    body.socket_id = socketId
+  }
 
   const res = await restRequest(host, port, `/apps/${appKey}/events`, appKey, {
     method: 'POST',
@@ -334,7 +350,9 @@ async function cmdTrigger(
     secret: appSecret,
   })
 
-  if (!res.ok) await exitWithError(res)
+  if (!res.ok) {
+    await exitWithError(res)
+  }
   console.log(`  Event '${eventName}' sent to ${channel}`)
 }
 
@@ -354,7 +372,9 @@ async function cmdInfo(
       secret: appSecret,
     },
   )
-  if (!res.ok) await exitWithError(res)
+  if (!res.ok) {
+    await exitWithError(res)
+  }
 
   // SAFETY: Channels query response returns ChannelsInfoResponse JSON structure.
   const body = (await res.json()) as ChannelsInfoResponse
@@ -373,7 +393,9 @@ async function cmdInfo(
         secret: appSecret,
       },
     )
-    if (!members.ok) await exitWithError(members)
+    if (!members.ok) {
+      await exitWithError(members)
+    }
     // SAFETY: the same response as above, with user_count.
     presence = ((await members.json()) as ChannelsInfoResponse).channels
   }
@@ -412,7 +434,9 @@ async function cmdSockets(
   const res = await restRequest(host, port, `/apps/${appKey}/sockets`, appKey, {
     secret: appSecret,
   })
-  if (!res.ok) await exitWithError(res)
+  if (!res.ok) {
+    await exitWithError(res)
+  }
 
   // SAFETY: /apps/:id/sockets endpoint returns { sockets: number } JSON structure.
   const body = (await res.json()) as { sockets: number }
@@ -445,7 +469,9 @@ async function cmdPresence(
     appKey,
     { secret: appSecret },
   )
-  if (!res.ok) await exitWithError(res)
+  if (!res.ok) {
+    await exitWithError(res)
+  }
 
   // SAFETY: Presence users endpoint returns { users: Array<{ id: string }> } format.
   const body = (await res.json()) as { users: Array<{ id: string }> }
@@ -483,7 +509,9 @@ async function cmdTerminate(
     appKey,
     { method: 'POST', secret: appSecret },
   )
-  if (!res.ok) await exitWithError(res)
+  if (!res.ok) {
+    await exitWithError(res)
+  }
   console.log(`  Terminated all connections for user '${userId}'`)
 }
 
@@ -568,7 +596,7 @@ const host = isStringValue(parsed.values.host)
   ? parsed.values.host
   : DEFAULT_HOST
 const port = isStringValue(parsed.values.port)
-  ? parseInt(parsed.values.port, 10)
+  ? Number.parseInt(parsed.values.port, 10)
   : DEFAULT_PORT
 const appId = isStringValue(parsed.values['app-id'])
   ? parsed.values['app-id']

@@ -1,23 +1,23 @@
 import {
-  type AppPolicy,
   batchWebhookEvents,
   dispatchWebhookEvents,
   isStringValue,
-  type JsonValue,
   RealtimeNamespace,
-  type WebhookEndpointConfig,
-  type WebhookEvent,
+} from '@socketo/core'
+import type {
+  AppPolicy,
+  JsonValue,
+  WebhookEndpointConfig,
+  WebhookEvent,
 } from '@socketo/core'
 
 import type { BatchEvent, Event } from '../api/schemas/apps'
 import type { App } from '../database/types'
-import {
-  type ConnectionManager,
-  MAX_ATTACHMENT_BYTES,
-} from '../managers/connection-manager'
+import { MAX_ATTACHMENT_BYTES } from '../managers/connection-manager'
+import type { ConnectionManager } from '../managers/connection-manager'
 export class WebSocketHandler {
   private namespace: RealtimeNamespace | undefined
-  private webhooks: WebhookEndpointConfig[] = []
+  private webhooks: Array<WebhookEndpointConfig> = []
   private config: App | undefined
 
   constructor(
@@ -34,7 +34,7 @@ export class WebSocketHandler {
 
   public configure(
     config: App,
-    webhooks: WebhookEndpointConfig[] = [],
+    webhooks: Array<WebhookEndpointConfig> = [],
   ): RealtimeNamespace {
     this.config = config
     this.webhooks = webhooks
@@ -98,13 +98,17 @@ export class WebSocketHandler {
       ws.close(1002, 'Invalid connection state')
       return
     }
-    if (message instanceof ArrayBuffer) return
+    if (typeof message !== 'string') {
+      return
+    }
     this.getNamespace().receive(socketId, message)
   }
 
   public handleClose(ws: WebSocket) {
     const socketId = this.connections.socketId(ws)
-    if (socketId) this.namespace?.disconnect(socketId)
+    if (socketId) {
+      this.namespace?.disconnect(socketId)
+    }
   }
 
   public trigger(payload: Event) {
@@ -144,19 +148,25 @@ export class WebSocketHandler {
   }
 
   public canAcceptNewConnection(maxConnections: number) {
-    if (maxConnections === -1) return true
+    if (maxConnections === -1) {
+      return true
+    }
     return this.getSocketCount() + 1 <= maxConnections
   }
 
   private emitWebhook(event: WebhookEvent) {
-    if (this.webhooks.length === 0 || !this.config) return
+    if (this.webhooks.length === 0 || !this.config) {
+      return
+    }
     this.sendWebhooks(event)
   }
 
   // One request per endpoint for all the events of one DO event (a close in 50 presence channels
   // raises 100), so they stay within the subrequest limit.
   private sendWebhooks = batchWebhookEvents((events) => {
-    if (!this.config) return
+    if (!this.config) {
+      return
+    }
     const promise = dispatchWebhookEvents({
       endpoints: this.webhooks,
       appKey: this.config.key,

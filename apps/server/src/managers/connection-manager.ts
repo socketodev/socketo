@@ -1,8 +1,5 @@
-import {
-  generateSocketId,
-  type RealtimeConnection,
-  type SessionState,
-} from '@socketo/core'
+import { generateSocketId } from '@socketo/core'
+import type { RealtimeConnection, SessionState } from '@socketo/core'
 
 import { isSessionState } from '@/types'
 
@@ -53,9 +50,13 @@ export class ConnectionManager {
 
   public socketId(ws: WebSocket): string | undefined {
     const cached = this.ids.get(ws)
-    if (cached) return cached
+    if (cached) {
+      return cached
+    }
     const state = ws.deserializeAttachment()
-    if (!isSessionState(state)) return undefined
+    if (!isSessionState(state)) {
+      return undefined
+    }
     this.ids.set(ws, state.id)
     return state.id
   }

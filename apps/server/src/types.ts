@@ -1,4 +1,5 @@
-import { isStringValue, type SessionState } from '@socketo/core'
+import { isStringValue } from '@socketo/core'
+import type { SessionState } from '@socketo/core'
 import type { Context } from 'hono'
 
 import type { AppConfig } from './database/types'
@@ -18,9 +19,10 @@ export type HonoContext = Context & {
 
 // A socket's attachment is its session's state (SessionState from @socketo/core). The parser at
 // the attachment boundary: a socket accepted by an older deploy may hold another shape.
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- this is the parser
 export function isSessionState(value: unknown): value is SessionState {
-  if (typeof value !== 'object' || value === null) return false
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
   // SAFETY: an object; each field is checked below.
   const { id, channels } = value as { id?: unknown; channels?: unknown }
   return (
@@ -33,7 +35,7 @@ export function isSessionState(value: unknown): value is SessionState {
 
 declare global {
   interface WebSocket {
-    // oxlint-disable-next-line anti-slop/no-unknown-returns -- the platform's; isSessionState parses it
+    // oxlint-disable-next-line quality/no-unknown-returns -- the platform's; isSessionState parses it
     deserializeAttachment(): unknown
     serializeAttachment(data: SessionState): void
   }

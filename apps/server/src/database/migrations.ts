@@ -1,9 +1,7 @@
-import { type Kysely, sql } from 'kysely'
-import {
-  type Migration,
-  type MigrationProvider,
-  Migrator,
-} from 'kysely/migration'
+import { sql } from 'kysely'
+import type { Kysely } from 'kysely'
+import { Migrator } from 'kysely/migration'
+import type { Migration, MigrationProvider } from 'kysely/migration'
 
 import type { Database } from './types'
 
@@ -16,7 +14,7 @@ export const migrations = {
         .addColumn('key', 'text', (col) => col.unique().notNull())
         .addColumn('secret', 'text', (col) => col.notNull())
         .addColumn('max_connections', 'integer', (col) =>
-          col.notNull().defaultTo(10000),
+          col.notNull().defaultTo(10_000),
         )
         .addColumn('enable_client_events', 'integer', (col) =>
           col.notNull().defaultTo(1),

@@ -197,7 +197,6 @@ export function handleHttp(routes: ReadonlyArray<Route>, app: App) {
         send(res, error.status, { status: error.status, errors: error.errors })
         return
       }
-      // eslint-disable-next-line no-console -- a local dev server reports its own bugs
       console.error(error)
       send(res, 500, {
         status: 500,

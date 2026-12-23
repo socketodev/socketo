@@ -9,10 +9,9 @@ import {
   isValidChannelName,
   isValidEventName,
   isValidSocketId,
-  type JsonObject,
-  type JsonValue,
   verifyRestAuth,
 } from '@socketo/core'
+import type { JsonObject, JsonValue } from '@socketo/core'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 
@@ -25,7 +24,7 @@ const MAX_DATA_BYTES = 10_240
 
 interface TriggerEvent {
   name: string
-  channels: string[]
+  channels: Array<string>
   data: string
   socket_id?: string
   info?: string
@@ -35,7 +34,7 @@ interface TriggerEvent {
 // it; or why it is refused.
 function readEvent(
   event: JsonObject,
-  channels: JsonValue[],
+  channels: Array<JsonValue>,
 ): TriggerEvent | { error: string } {
   const { name, data, socket_id, info } = event
   if (!isStringValue(name) || !isValidEventName(name)) {
@@ -44,8 +43,12 @@ function readEvent(
   const names = channels
     .filter(isStringValue)
     .filter((channel) => isValidChannelName(channel))
-  if (names.length !== channels.length) return { error: 'Invalid channel name' }
-  if (!isStringValue(data)) return { error: 'Data must be a string' }
+  if (names.length !== channels.length) {
+    return { error: 'Invalid channel name' }
+  }
+  if (!isStringValue(data)) {
+    return { error: 'Data must be a string' }
+  }
   if (Buffer.byteLength(data) > MAX_DATA_BYTES) {
     return { error: `Data is over ${MAX_DATA_BYTES} bytes` }
   }
@@ -55,10 +58,13 @@ function readEvent(
   ) {
     return { error: 'Invalid socket_id' }
   }
-  if (info !== undefined && !isStringValue(info))
+  if (info !== undefined && !isStringValue(info)) {
     return { error: 'Invalid info' }
+  }
   const invalidAttr = invalidInfoAttribute(info)
-  if (invalidAttr) return { error: `Invalid info attribute: ${invalidAttr}` }
+  if (invalidAttr) {
+    return { error: `Invalid info attribute: ${invalidAttr}` }
+  }
   return { name, channels: names, data, socket_id, info }
 }
 
@@ -130,8 +136,8 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
 
     if (rawBody !== undefined) {
       try {
-        const parsed = rawBody ? JSON.parse(rawBody) : {}
-        c.set('parsedBody', parsed)
+        // SAFETY: JSON.parse returns JSON values.
+        c.set('parsedBody', rawBody ? (JSON.parse(rawBody) as JsonValue) : {})
       } catch {
         return c.json({ error: 'Invalid request body' }, 400)
       }
@@ -166,7 +172,9 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
     const auth = `${appKey}:${signature}`
 
     const res: AuthResponseBody = { auth }
-    if (channel_data !== undefined) res.channel_data = channel_data
+    if (channel_data !== undefined) {
+      res.channel_data = channel_data
+    }
 
     return c.json(res)
   })
@@ -174,7 +182,9 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
   // Single / Multi-channel Events Trigger
   app.post('/apps/:id/events', (c) => {
     const body = c.get('parsedBody')
-    if (!isRecord(body)) return c.json({ error: 'Invalid payload' }, 400)
+    if (!isRecord(body)) {
+      return c.json({ error: 'Invalid payload' }, 400)
+    }
     const { channel, channels } = body
 
     if (channel !== undefined && channels !== undefined) {
@@ -191,13 +201,18 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
       )
     }
     const event = readEvent(body, chanList)
-    if ('error' in event) return c.json(event, 400)
+    if ('error' in event) {
+      return c.json(event, 400)
+    }
 
     const result = namespace.trigger(event)
 
     const line = `[${ts()}] trigger    ${event.name} → ${event.channels.join(', ')}`
-    if (server.verbose) server.log(line, event.data)
-    else server.log(line)
+    if (server.verbose) {
+      server.log(line, event.data)
+    } else {
+      server.log(line)
+    }
 
     if (result.channels) {
       return c.json({ channels: result.channels })
@@ -237,17 +252,24 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
         )
       }
       const event = readEvent(item, [item.channel])
-      if ('error' in event) return c.json(event, 400)
+      if ('error' in event) {
+        return c.json(event, 400)
+      }
       const { channels, ...rest } = event
-      for (const channel of channels) events.push({ ...rest, channel })
+      for (const channel of channels) {
+        events.push({ ...rest, channel })
+      }
     }
 
     const result = namespace.triggerBatch({ batch: events })
 
     for (const event of events) {
       const line = `[${ts()}] batch      ${event.name} → ${event.channel}`
-      if (server.verbose) server.log(line, event.data)
-      else server.log(line)
+      if (server.verbose) {
+        server.log(line, event.data)
+      } else {
+        server.log(line)
+      }
     }
 
     return c.json(result)
@@ -333,14 +355,14 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
   })
 
   // Terminate user connections
-  app.post('/apps/:id/users/:user_id/terminate_connections', async (c) => {
+  app.post('/apps/:id/users/:user_id/terminate_connections', (c) => {
     const userId = c.req.param('user_id')
-    await namespace.terminateUserConnections(userId)
+    namespace.terminateUserConnections(userId)
     return c.json({})
   })
 
   // Send event directly to user
-  app.post('/apps/:id/users/:user_id/events', async (c) => {
+  app.post('/apps/:id/users/:user_id/events', (c) => {
     const userId = c.req.param('user_id')
     // SAFETY: parsedBody is populated by REST auth middleware as JsonRecord.
     const body = (c.get('parsedBody') ?? {}) as {
@@ -352,7 +374,7 @@ export function createRestApp(server: SocketoServer): Hono<HonoEnv> {
     }
 
     // SAFETY: body conforms to JsonRecord and data defaults to empty object.
-    await namespace.sendToUser(userId, body.name, (body.data ?? {}) as never)
+    namespace.sendToUser(userId, body.name, (body.data ?? {}) as never)
     return c.json({})
   })
 

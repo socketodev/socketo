@@ -2,33 +2,30 @@ import { createServer as createHttpServer } from 'node:http'
 
 import { getRequestListener } from '@hono/node-server'
 import {
-  type AppPolicy,
   batchWebhookEvents,
   dispatchWebhookEvents,
   generateSocketId,
   isStringValue,
-  type JsonValue,
-  type RealtimeConnection,
-  type RealtimeHooks,
   RealtimeNamespace,
   serializeMessage,
-  type WebhookEndpointConfig,
-  type WebhookEvent,
 } from '@socketo/core'
+import type {
+  AppPolicy,
+  JsonValue,
+  RealtimeConnection,
+  RealtimeHooks,
+  WebhookEndpointConfig,
+  WebhookEvent,
+} from '@socketo/core'
+import type { WebSocket as WsSocket, WebSocketServer as WsServer } from 'ws'
 
 import { signUserToken } from './push/auth.ts'
 import type { Json } from './push/json.ts'
-import {
-  createPushServer,
-  type PushApp,
-  type PushServer,
-} from './push/server.ts'
+import { createPushServer } from './push/server.ts'
+import type { PushApp, PushServer } from './push/server.ts'
 import { createRestApp } from './rest.ts'
 
-type WsSocket = import('ws').WebSocket
-type WsServer = import('ws').WebSocketServer
-
-export type Logger = (...args: unknown[]) => void
+export type Logger = (...args: Array<unknown>) => void
 
 export interface ServerOptions {
   port?: number
@@ -40,8 +37,8 @@ export interface ServerOptions {
   verbose?: boolean
   logger?: Logger
   webhookUrl?: string
-  webhookEvents?: string[]
-  webhooks?: WebhookEndpointConfig[]
+  webhookEvents?: Array<string>
+  webhooks?: Array<WebhookEndpointConfig>
 }
 
 // One app: its id is its Pusher key unless one is given, and Socketo's push API on the same port
@@ -52,7 +49,9 @@ export const DEFAULT_APP_SECRET = 'sk_local_dev'
 // The host as clients on this computer write it in a URL: a wildcard bind is reached on localhost,
 // an IPv6 address goes in brackets.
 export function urlHost(host: string): string {
-  if (host === '0.0.0.0' || host === '::') return 'localhost'
+  if (host === '0.0.0.0' || host === '::') {
+    return 'localhost'
+  }
   return host.includes(':') ? `[${host}]` : host
 }
 
@@ -94,7 +93,7 @@ export class SocketoServer {
   public readonly appSecret: string
   public readonly startTime: number = Date.now()
   public readonly webhookUrl?: string
-  public readonly webhooks: WebhookEndpointConfig[] = []
+  public readonly webhooks: Array<WebhookEndpointConfig> = []
   public verbose: boolean
   public readonly push: PushApp
   public logger: Logger
@@ -161,14 +160,16 @@ export class SocketoServer {
             this.log(`[${ts()}] webhook err  ${String(err)}`)
           }
         },
-      }).catch((err) => {
+      }).catch((error: unknown) => {
         if (this.verbose) {
-          this.log(`[${ts()}] webhook err  ${String(err)}`)
+          this.log(`[${ts()}] webhook err  ${String(error)}`)
         }
       })
     })
     const emitWebhook = (event: WebhookEvent) => {
-      if (this.webhooks.length > 0) sendWebhooks(event)
+      if (this.webhooks.length > 0) {
+        sendWebhooks(event)
+      }
     }
 
     const hooks: RealtimeHooks = {
@@ -215,7 +216,7 @@ export class SocketoServer {
     this.pushServer = createPushServer(this.push, this.namespace)
   }
 
-  public log(...args: unknown[]): void {
+  public log(...args: Array<unknown>): void {
     this.logger(...args)
   }
 
@@ -245,11 +246,13 @@ export class SocketoServer {
 
     const push = this.pushServer
     const pusher = getRequestListener(app.fetch)
-    const httpServer = createHttpServer((request, response) =>
-      push.owns(request.url)
-        ? push.request(request, response)
-        : pusher(request, response),
-    )
+    const httpServer = createHttpServer((request, response) => {
+      if (push.owns(request.url)) {
+        push.request(request, response)
+        return
+      }
+      void pusher(request, response)
+    })
     this.httpServer = httpServer
     const wss = new WebSocketServer({ noServer: true })
     this.wss = wss
@@ -352,7 +355,9 @@ export class SocketoServer {
   async close(): Promise<void> {
     for (const [, timer] of this.timers) {
       clearInterval(timer.activity)
-      if (timer.pong) clearTimeout(timer.pong)
+      if (timer.pong) {
+        clearTimeout(timer.pong)
+      }
     }
     this.timers.clear()
 
@@ -405,7 +410,7 @@ export class SocketoServer {
 
   public getSocketsInfo(): Array<{
     id: string
-    channels: string[]
+    channels: Array<string>
     userId?: string
   }> {
     return this.namespace.getAllSessions().map((s) => ({
@@ -415,8 +420,8 @@ export class SocketoServer {
     }))
   }
 
-  public async terminateUser(userId: string): Promise<void> {
-    await this.namespace.terminateUserConnections(userId)
+  public terminateUser(userId: string): void {
+    this.namespace.terminateUserConnections(userId)
   }
 
   public getStartTime(): number {
@@ -445,11 +450,11 @@ export class SocketoServer {
   }
 
   public printBanner(): void {
-    const DIM = '\x1b[2m'
+    const DIM = '\u001b[2m'
     // Primary brand color: oklch(60% .118 184.704) -> rgb(0, 150, 137)
-    const PRIMARY = '\x1b[38;2;0;150;137m'
-    const PRIMARY_BOLD = '\x1b[1;38;2;0;150;137m'
-    const RESET = '\x1b[0m'
+    const PRIMARY = '\u001b[38;2;0;150;137m'
+    const PRIMARY_BOLD = '\u001b[1;38;2;0;150;137m'
+    const RESET = '\u001b[0m'
 
     const displayHost = urlHost(this.host)
     const wsUrl = `ws://${displayHost}:${this.port}`
@@ -501,8 +506,12 @@ ${credLine}${webhookLine}
     const activity = setInterval(() => {
       sendSocket(ws, serializeMessage({ event: 'pusher:ping', data: {} }))
       const existing = this.timers.get(socketId)
-      if (!existing) return
-      if (existing.pong) clearTimeout(existing.pong)
+      if (!existing) {
+        return
+      }
+      if (existing.pong) {
+        clearTimeout(existing.pong)
+      }
       const pong = setTimeout(() => {
         this.clearTimers(socketId)
         try {
@@ -518,9 +527,13 @@ ${credLine}${webhookLine}
 
   private clearTimers(socketId: string): void {
     const existing = this.timers.get(socketId)
-    if (!existing) return
+    if (!existing) {
+      return
+    }
     clearInterval(existing.activity)
-    if (existing.pong) clearTimeout(existing.pong)
+    if (existing.pong) {
+      clearTimeout(existing.pong)
+    }
     this.timers.delete(socketId)
   }
 }

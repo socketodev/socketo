@@ -20,7 +20,9 @@ export async function getAppConfig(
     type: 'json',
     cacheTtl: EDGE_TTL_S,
   })
-  if (cached) return cached
+  if (cached) {
+    return cached
+  }
 
   const database = exports.DatabaseDO.get(
     exports.DatabaseDO.idFromName('default'),

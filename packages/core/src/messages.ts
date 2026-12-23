@@ -20,13 +20,16 @@ export type ParsedPresenceMember = {
 }
 
 export function parseMessage(message: string): IncomingMessage {
-  const parsed: JsonValue = JSON.parse(message)
+  // SAFETY: JSON.parse returns JSON values.
+  const parsed = JSON.parse(message) as JsonValue
   if (!isRecord(parsed)) {
     throw new Error('Invalid message')
   }
 
   const event = stringValue(parsed.event)
-  if (event === undefined) throw new Error('Invalid message')
+  if (event === undefined) {
+    throw new Error('Invalid message')
+  }
 
   return {
     event,
@@ -80,6 +83,8 @@ export function createErrorMessage(
     event: 'pusher:error',
     data: { code, message },
   }
-  if (channel) outgoing.channel = channel
+  if (channel) {
+    outgoing.channel = channel
+  }
   return outgoing
 }

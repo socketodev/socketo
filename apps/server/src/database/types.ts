@@ -32,4 +32,4 @@ export type App = Omit<Selectable<AppsTable>, 'enable_client_events'> & {
   enable_client_events: boolean
 }
 // What a ServerDO runs an app with: the Worker reads it (cached, app-config.ts) and passes it on.
-export type AppConfig = { app: App; webhooks: WebhookEndpointConfig[] }
+export type AppConfig = { app: App; webhooks: Array<WebhookEndpointConfig> }

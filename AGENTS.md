@@ -16,7 +16,7 @@
 - Start the local CLI with `bun run --filter=@socketo/cli start`; it is a standalone Node `ws` adapter over `@socketo/core`.
 - Deploy only through `bun run --filter=@socketo/server deploy`; this runs `vite build` before `cf deploy --prebuilt`.
 - The Worker's config is `apps/server/cloudflare.config.ts` (Cloudflare's `cf`, Vite plugin 2; no Wrangler config). Its types are generated into `apps/server/.cloudflare/types` (gitignored) by `bun run --filter=@socketo/server cf-typegen`, which `typecheck` runs first. The Durable Objects are reached through `exports` from `cloudflare:workers`, not bindings.
-- Run `bun run lint` (Oxlint, `.oxlintrc.json`) and `bun run format` (oxfmt, `.oxfmtrc.json`: 2 spaces, single quotes, no semicolons, sorted imports); `bun run --filter=@socketo/server typecheck` is the focused typecheck.
+- Run `bun run lint` (Oxlint with `@cloudflare/oxlint-config`, `oxlint.config.ts`) and `bun run format` (oxfmt, `.oxfmtrc.json`: 2 spaces, single quotes, no semicolons, sorted imports); `bun run --filter=@socketo/server typecheck` is the focused typecheck.
 
 ## Local Worker Setup
 

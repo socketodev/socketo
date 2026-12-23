@@ -37,8 +37,12 @@ export function isValidChannelName(
   channel: string,
   maxLength = DEFAULT_CHANNEL_NAME_LENGTH,
 ): boolean {
-  if (channel.length < 1 || channel.length > maxLength) return false
-  if (channel.startsWith('pusher:')) return false
+  if (channel.length < 1 || channel.length > maxLength) {
+    return false
+  }
+  if (channel.startsWith('pusher:')) {
+    return false
+  }
   if (
     channel === 'private-' ||
     channel === 'presence-' ||
@@ -60,12 +64,16 @@ export function isValidEventName(
 }
 
 export function invalidInfoAttribute(info: string | undefined): string | null {
-  if (!info) return null
+  if (!info) {
+    return null
+  }
   for (const attribute of info
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean)) {
-    if (!INFO_ATTRIBUTES.has(attribute)) return attribute
+    if (!INFO_ATTRIBUTES.has(attribute)) {
+      return attribute
+    }
   }
   return null
 }

@@ -1,4 +1,5 @@
-import type { WebhookEndpointConfig } from '@socketo/core'
+import { isStringValue } from '@socketo/core'
+import type { JsonValue, WebhookEndpointConfig } from '@socketo/core'
 import { DurableObject } from 'cloudflare:workers'
 import type { Kysely } from 'kysely'
 
@@ -14,7 +15,7 @@ export class DatabaseDO extends DurableObject<Env> {
 
     this.db = createDatabase(ctx.storage.sql)
 
-    ctx.blockConcurrencyWhile(async () => {
+    void ctx.blockConcurrencyWhile(async () => {
       await this.migrate()
     })
   }
@@ -37,13 +38,15 @@ export class DatabaseDO extends DurableObject<Env> {
     identifier: string,
   ): Promise<AppConfig | undefined> {
     const app = await this.getAppByIdOrKey(identifier)
-    if (!app) return undefined
+    if (!app) {
+      return undefined
+    }
     return { app, webhooks: await this.getWebhooksByAppId(app.id) }
   }
 
   public async getWebhooksByAppId(
     appId: string,
-  ): Promise<WebhookEndpointConfig[]> {
+  ): Promise<Array<WebhookEndpointConfig>> {
     const rows = await this.db
       .selectFrom('webhook_endpoints')
       .selectAll()
@@ -52,11 +55,12 @@ export class DatabaseDO extends DurableObject<Env> {
       .execute()
 
     return rows.map((r) => {
-      let events: string[] = []
+      let events: Array<string> = []
       try {
-        const parsed = JSON.parse(r.events)
+        // SAFETY: JSON.parse returns JSON values.
+        const parsed = JSON.parse(r.events) as JsonValue
         if (Array.isArray(parsed)) {
-          events = parsed
+          events = parsed.filter(isStringValue)
         }
       } catch {
         events = []
@@ -74,7 +78,9 @@ export class DatabaseDO extends DurableObject<Env> {
     const migrator = createMigrator(this.db)
     const { error, results } = await migrator.migrateToLatest()
     if (error) {
-      throw error
+      throw error instanceof Error
+        ? error
+        : new Error('Migration failed', { cause: error })
     }
     return { results }
   }

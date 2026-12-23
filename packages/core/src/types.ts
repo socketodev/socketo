@@ -1,5 +1,5 @@
 export type JsonPrimitive = string | number | boolean | null
-export type JsonValue = JsonPrimitive | JsonObject | JsonValue[]
+export type JsonValue = JsonPrimitive | JsonObject | Array<JsonValue>
 export type JsonObject = { [key: string]: JsonValue }
 export type UserInfo = JsonObject
 
@@ -28,21 +28,21 @@ export type RealtimeConnection = {
 export type SessionState = {
   id: string
   // Non-presence channels.
-  channels: string[]
+  channels: Array<string>
   user?: [userId: string, info: UserInfo]
   presence?: Array<[channel: string, userId: string, info: number]>
-  infos?: UserInfo[]
+  infos?: Array<UserInfo>
 }
 
 export type SocketSummary = {
   id: string
-  channels: string[]
+  channels: Array<string>
   userId?: string
 }
 
 export type PresenceData = {
   presence: {
-    ids: string[]
+    ids: Array<string>
     hash: Record<string, UserInfo>
     count: number
   }
@@ -79,7 +79,7 @@ export type EventPayload = {
   name: string
   data: JsonValue
   channel?: string
-  channels?: string[]
+  channels?: Array<string>
   socket_id?: string
   info?: string
 }
@@ -136,22 +136,22 @@ export type WebhookEventType = WebhookEvent['name']
 
 export type WebhookPayload = {
   time_ms: number
-  events: WebhookEvent[]
+  events: Array<WebhookEvent>
 }
 
 export type WebhookEndpointConfig = {
   id?: string
   url: string
-  events: string[]
+  events: Array<string>
   isEnabled?: boolean
 }
 
 export type DispatchWebhookOptions = {
-  endpoints: WebhookEndpointConfig[]
+  endpoints: Array<WebhookEndpointConfig>
   appKey: string
   appSecret: string
   // Sent together, in one request per endpoint with the events it subscribed to (Pusher batches them too).
-  events: WebhookEvent[]
+  events: Array<WebhookEvent>
   fetchFn?: typeof fetch
   timeoutMs?: number
   onError?: (error: Error, endpoint: WebhookEndpointConfig) => void

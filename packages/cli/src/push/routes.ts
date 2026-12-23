@@ -237,7 +237,6 @@ export function apiRoutes(state: State, hub: Hub): Array<Route> {
         const eventIds = opened.map((eventId, index) =>
           text(eventId, ['opened', index], { min: 1 }),
         )
-        // eslint-disable-next-line no-console -- the local server's log is its terminal
         console.log(`opened ${eventIds.join(' ')} by ${userId}`)
         return null
       },

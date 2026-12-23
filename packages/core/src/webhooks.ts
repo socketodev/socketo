@@ -21,12 +21,14 @@ function displayUrl(url: string): string {
 // Collects the events raised in one turn of work (a socket closing in 50 presence channels raises
 // 100) and hands them to send together, once the turn's synchronous code is done.
 export function batchWebhookEvents(
-  send: (events: WebhookEvent[]) => void,
+  send: (events: Array<WebhookEvent>) => void,
 ): (event: WebhookEvent) => void {
-  let pending: WebhookEvent[] = []
+  let pending: Array<WebhookEvent> = []
   return (event) => {
     pending.push(event)
-    if (pending.length > 1) return
+    if (pending.length > 1) {
+      return
+    }
     queueMicrotask(() => {
       const events = pending
       pending = []
@@ -52,7 +54,9 @@ export async function dispatchWebhookEvents(
   await Promise.all(
     endpoints.map(async (ep) => {
       const matching = events.filter((event) => ep.events.includes(event.name))
-      if (ep.isEnabled === false || matching.length === 0) return
+      if (ep.isEnabled === false || matching.length === 0) {
+        return
+      }
       const payload: WebhookPayload = { time_ms, events: matching }
       const rawBody = JSON.stringify(payload)
       const signature = createWebhookSignature(rawBody, appSecret)
@@ -74,7 +78,9 @@ export async function dispatchWebhookEvents(
             signal: AbortSignal.timeout(timeoutMs),
           })
 
-          if (response.ok) return
+          if (response.ok) {
+            return
+          }
           if (last || !(response.status === 429 || response.status >= 500)) {
             const statusText = response.statusText
               ? ` ${response.statusText}`
@@ -87,13 +93,18 @@ export async function dispatchWebhookEvents(
             )
             return
           }
-        } catch (err) {
+        } catch (error) {
           if (last) {
-            onError?.(err instanceof Error ? err : new Error(String(err)), ep)
+            onError?.(
+              error instanceof Error ? error : new Error(String(error)),
+              ep,
+            )
             return
           }
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS))
+        await new Promise((resolve) => {
+          setTimeout(resolve, RETRY_DELAY_MS)
+        })
       }
     }),
   )

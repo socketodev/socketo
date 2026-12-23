@@ -3,25 +3,26 @@ import readline from 'node:readline'
 import type { JsonValue } from '@socketo/core'
 
 import { HttpError } from './push/http.ts'
-import { type SocketoServer, urlHost } from './worker.js'
+import { urlHost } from './worker.js'
+import type { SocketoServer } from './worker.js'
 
-const DIM = '\x1b[2m'
-const GREEN = '\x1b[32m'
+const DIM = '\u001b[2m'
+const GREEN = '\u001b[32m'
 // Primary brand color: oklch(60% .118 184.704) -> rgb(0, 150, 137)
-const PRIMARY = '\x1b[38;2;0;150;137m'
-const PRIMARY_BOLD = '\x1b[1;38;2;0;150;137m'
-const YELLOW = '\x1b[33m'
-const RED = '\x1b[31m'
-const RESET = '\x1b[0m'
+const PRIMARY = '\u001b[38;2;0;150;137m'
+const PRIMARY_BOLD = '\u001b[1;38;2;0;150;137m'
+const YELLOW = '\u001b[33m'
+const RED = '\u001b[31m'
+const RESET = '\u001b[0m'
 
 export interface CommandDef {
   name: string
-  aliases: string[]
+  aliases: Array<string>
   usage: string
   description: string
 }
 
-export const COMMANDS: CommandDef[] = [
+export const COMMANDS: Array<CommandDef> = [
   {
     name: '/trigger',
     aliases: ['/t', '/event'],
@@ -116,7 +117,9 @@ ${PRIMARY_BOLD}Interactive Commands (Type / to filter, Tab to complete):${RESET}
 }
 
 function parseData(raw: string | undefined): JsonValue {
-  if (!raw) return {}
+  if (!raw) {
+    return {}
+  }
   try {
     // SAFETY: JSON.parse on arbitrary string parses valid JSON conforming to JsonValue.
     return JSON.parse(raw) as JsonValue
@@ -125,7 +128,7 @@ function parseData(raw: string | undefined): JsonValue {
   }
 }
 
-async function handleTrigger(server: SocketoServer, args: string[]) {
+async function handleTrigger(server: SocketoServer, args: Array<string>) {
   const channel = args[0]
   const eventName = args[1]
   const rawData = args.slice(2).join(' ')
@@ -144,12 +147,12 @@ async function handleTrigger(server: SocketoServer, args: string[]) {
     console.log(
       `${GREEN}✔ Event '${eventName}' sent to '${channel}' (${recipients} recipient(s))${RESET}`,
     )
-  } catch (err) {
-    console.log(`${RED}Failed to trigger event: ${err}${RESET}`)
+  } catch (error) {
+    console.log(`${RED}Failed to trigger event: ${error}${RESET}`)
   }
 }
 
-function handlePublish(server: SocketoServer, args: string[]) {
+function handlePublish(server: SocketoServer, args: Array<string>) {
   const target = args[0]
   const event = args[1]
   if (!target || !event) {
@@ -176,11 +179,11 @@ function handlePublish(server: SocketoServer, args: string[]) {
     console.log(
       `${GREEN}✔ Published '${event}' to ${target} (${eventId})${RESET}`,
     )
-  } catch (err) {
+  } catch (error) {
     // An HttpError names the field: data: Expected an object.
     const path =
-      err instanceof HttpError ? err.errors[0]?.path?.join('.') : undefined
-    const message = err instanceof Error ? err.message : String(err)
+      error instanceof HttpError ? error.errors[0]?.path?.join('.') : undefined
+    const message = error instanceof Error ? error.message : String(error)
     console.log(
       `${RED}Failed to publish: ${path ? `${path}: ` : ''}${message}${RESET}`,
     )
@@ -289,12 +292,12 @@ async function handleTerminate(
   }
 
   try {
-    await server.terminateUser(userId)
+    server.terminateUser(userId)
     console.log(
       `${GREEN}✔ Terminated all connections for user '${userId}'${RESET}`,
     )
-  } catch (err) {
-    console.log(`${RED}Failed to terminate user: ${err}${RESET}`)
+  } catch (error) {
+    console.log(`${RED}Failed to terminate user: ${error}${RESET}`)
   }
 }
 
@@ -324,19 +327,25 @@ ${PRIMARY_BOLD}Server Status:${RESET}
 `)
 }
 
-function completer(line: string): [string[], string] {
+function completer(line: string): [Array<string>, string] {
   const trimmed = line.trim()
   const canonicalNames = COMMANDS.map((c) => c.name)
 
   if (!trimmed.startsWith('/')) {
-    const rawMatches = canonicalNames
-      .map((name) => name.slice(1))
-      .filter((name) => name.startsWith(trimmed))
-    return [rawMatches.map((m) => `/${m}`), trimmed]
+    return [
+      canonicalNames.filter((name) => name.startsWith(`/${trimmed}`)),
+      trimmed,
+    ]
   }
 
   const hits = canonicalNames.filter((name) => name.startsWith(trimmed))
   return [hits.length ? hits : canonicalNames, trimmed]
+}
+
+function clearGhost() {
+  if (process.stdout.isTTY) {
+    process.stdout.write('\u001b[s\u001b[K\u001b[u')
+  }
 }
 
 export function startInteractiveRepl(
@@ -351,19 +360,15 @@ export function startInteractiveRepl(
     completer,
   })
 
-  const clearGhost = () => {
-    if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[s\x1b[K\x1b[u')
-    }
-  }
-
   type ReadlineInternal = readline.Interface & {
     closed?: boolean
     prevRows?: number
   }
 
   const renderGhost = () => {
-    if (!process.stdout.isTTY) return
+    if (!process.stdout.isTTY) {
+      return
+    }
     // SAFETY: node readline internal instance exposes current input buffer on the line property.
     const internalRl = rl as ReadlineInternal
     const currentLine = internalRl.line
@@ -381,7 +386,7 @@ export function startInteractiveRepl(
         if (suffix.length > 0) {
           // Draw ghost suggestion in dim primary color and restore cursor
           process.stdout.write(
-            `\x1b[s\x1b[K${DIM}${PRIMARY}${suffix}${RESET}\x1b[u`,
+            `\u001b[s\u001b[K${DIM}${PRIMARY}${suffix}${RESET}\u001b[u`,
           )
           return
         }
@@ -391,8 +396,8 @@ export function startInteractiveRepl(
   }
 
   const writeAbovePrompt = (
-    writer: (...args: unknown[]) => void,
-    ...args: unknown[]
+    writer: (...args: Array<unknown>) => void,
+    ...args: Array<unknown>
   ) => {
     // SAFETY: node readline internal instance exposes closed flag and cursor tracking.
     const internalRl = rl as ReadlineInternal
@@ -416,9 +421,11 @@ export function startInteractiveRepl(
   const origWarn = console.warn
   const origError = console.error
 
-  console.log = (...args: unknown[]) => writeAbovePrompt(origLog, ...args)
-  console.warn = (...args: unknown[]) => writeAbovePrompt(origWarn, ...args)
-  console.error = (...args: unknown[]) => writeAbovePrompt(origError, ...args)
+  console.log = (...args: Array<unknown>) => writeAbovePrompt(origLog, ...args)
+  console.warn = (...args: Array<unknown>) =>
+    writeAbovePrompt(origWarn, ...args)
+  console.error = (...args: Array<unknown>) =>
+    writeAbovePrompt(origError, ...args)
 
   const restoreConsole = () => {
     console.log = origLog
@@ -426,7 +433,9 @@ export function startInteractiveRepl(
     console.error = origError
   }
 
-  server.setLogger((...args: unknown[]) => writeAbovePrompt(origLog, ...args))
+  server.setLogger((...args: Array<unknown>) =>
+    writeAbovePrompt(origLog, ...args),
+  )
 
   rl.prompt()
 
@@ -434,25 +443,28 @@ export function startInteractiveRepl(
   if (process.stdin.isTTY) {
     readline.emitKeypressEvents(process.stdin)
 
-    process.stdin.on('keypress', (_str, key) => {
-      if (key && (key.name === 'return' || key.name === 'enter')) {
-        clearGhost()
-        return
-      }
+    process.stdin.on(
+      'keypress',
+      (_str: string | undefined, key: readline.Key | undefined) => {
+        if (key?.name === 'return' || key?.name === 'enter') {
+          clearGhost()
+          return
+        }
 
-      setImmediate(() => {
-        renderGhost()
-      })
-    })
+        setImmediate(() => {
+          renderGhost()
+        })
+      },
+    )
   }
 
-  rl.on('line', async (line) => {
+  const runLine = async (line: string) => {
     isExecutingCommand = true
     try {
       // If in interactive TTY, cleanly erase any ghost text on the line above
       if (process.stdout.isTTY) {
         const col = 10 + line.length + 1
-        process.stdout.write(`\x1b[1A\x1b[${col}G\x1b[K\x1b[1B\r`)
+        process.stdout.write(`\u001b[1A\u001b[${col}G\u001b[K\u001b[1B\r`)
       }
 
       const trimmed = line.trim()
@@ -541,12 +553,18 @@ export function startInteractiveRepl(
       isExecutingCommand = false
       rl.prompt()
     }
+  }
+  rl.on('line', (line) => {
+    void runLine(line)
   })
 
-  rl.on('close', async () => {
+  const shutDown = async () => {
     restoreConsole()
     await server.close()
     process.exit(0)
+  }
+  rl.on('close', () => {
+    void shutDown()
   })
 
   return rl

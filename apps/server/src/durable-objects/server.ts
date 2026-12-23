@@ -1,9 +1,9 @@
 import {
   createErrorMessage,
   createHandshakeMessage,
-  type JsonValue,
   serializeMessage,
 } from '@socketo/core'
+import type { JsonValue } from '@socketo/core'
 import { DurableObject } from 'cloudflare:workers'
 
 import type { BatchEvent, Event } from '@/api/schemas/apps'
@@ -54,9 +54,13 @@ export class ServerDO extends DurableObject<Env> {
   // Applies a config that differs from the current one and stores it. The first one also restores
   // the sockets left from before a hibernation.
   private apply(config: AppConfig, stored?: string) {
-    if (stored === undefined) this.configAt = Date.now()
+    if (stored === undefined) {
+      this.configAt = Date.now()
+    }
     const json = JSON.stringify(config)
-    if (json === this.stored) return
+    if (json === this.stored) {
+      return
+    }
     const first = this.config === undefined
     this.config = config
     this.ws.configure(config.app, config.webhooks)
@@ -67,7 +71,9 @@ export class ServerDO extends DurableObject<Env> {
       )
     }
     this.stored = json
-    if (first) this.ws.restore()
+    if (first) {
+      this.ws.restore()
+    }
   }
 
   public async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
@@ -81,8 +87,12 @@ export class ServerDO extends DurableObject<Env> {
         this.refreshing = undefined
       })
     }
-    if (this.refreshing) await this.refreshing
-    if (!this.config) return
+    if (this.refreshing) {
+      await this.refreshing
+    }
+    if (!this.config) {
+      return
+    }
     this.ws.handleMessage(ws, message)
   }
 
@@ -172,7 +182,9 @@ export class ServerDO extends DurableObject<Env> {
   // The Worker has checked the protocol and the app (api/routes/websocket.ts).
   public async fetch(request: Request): Promise<Response> {
     const header = request.headers.get(CONFIG_HEADER)
-    if (!header) return new Response('Missing app config', { status: 400 })
+    if (!header) {
+      return new Response('Missing app config', { status: 400 })
+    }
     // SAFETY: only the Worker sets the header (api/routes/websocket.ts), from getAppConfig.
     this.apply(JSON.parse(header) as AppConfig)
 

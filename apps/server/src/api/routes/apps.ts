@@ -1,9 +1,5 @@
-import {
-  invalidInfoAttribute,
-  isRecord,
-  isStringValue,
-  type JsonValue,
-} from '@socketo/core'
+import { invalidInfoAttribute, isRecord, isStringValue } from '@socketo/core'
+import type { JsonValue } from '@socketo/core'
 import { Hono } from 'hono'
 import { validator } from 'hono/validator'
 

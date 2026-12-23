@@ -167,7 +167,9 @@ export class Hub {
     this.#namespace.connect({
       id: client.socketId,
       send: (message) => {
-        if (ws.readyState === ws.OPEN) ws.send(message)
+        if (ws.readyState === ws.OPEN) {
+          ws.send(message)
+        }
       },
       close: (code, reason) => ws.close(code, reason),
     })
@@ -177,7 +179,6 @@ export class Hub {
       const opened = openedEventIds(text)
       if (opened !== undefined) {
         if (opened.length > 0) {
-          // eslint-disable-next-line no-console -- the local server's log is its terminal
           console.log(`opened ${opened.join(' ')} by ${userId}`)
         }
         return
@@ -194,7 +195,6 @@ export class Hub {
       ),
     )
     this.#namespace.signInVerified(client.socketId, userId)
-    // eslint-disable-next-line no-console -- the local server's log is its terminal
     console.log(`connect ${userId} ${client.socketId}`)
   }
 
@@ -284,7 +284,6 @@ export class Hub {
         }
         this.pushes.push(captured)
         this.pushes.splice(0, Math.max(0, this.pushes.length - KEPT_PUSHES))
-        // eslint-disable-next-line no-console -- the local server's log is its terminal
         console.log(
           `push ${publication.eventId} ${userId}:${device.platform} ${device.deviceId} "${push.title}"`,
         )

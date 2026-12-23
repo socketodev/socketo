@@ -1,12 +1,11 @@
 import { verifyChannelAuth, verifySigninAuth } from './auth'
 import {
   createErrorMessage,
-  type IncomingMessage,
-  type OutgoingMessage,
   parseMessage,
   parsePresenceMember,
   serializeMessage,
 } from './messages'
+import type { IncomingMessage, OutgoingMessage } from './messages'
 import type {
   AppPolicy,
   BatchEventPayload,
@@ -100,23 +99,33 @@ export class RealtimeNamespace {
   public restore(connection: RealtimeConnection, state: SessionState) {
     const session = newSession(connection)
     this.sessions.set(connection.id, session)
-    if (state.user) this.signIn(session, state.user[0], state.user[1])
+    if (state.user) {
+      this.signIn(session, state.user[0], state.user[1])
+    }
     for (const channel of state.channels) {
-      if (!isUnsupportedChannel(channel)) this.join(session, channel, null)
+      if (!isUnsupportedChannel(channel)) {
+        this.join(session, channel, null)
+      }
     }
     for (const [channel, userId, index] of state.presence ?? []) {
-      if (!isPresenceChannel(channel)) continue
+      if (!isPresenceChannel(channel)) {
+        continue
+      }
       this.join(session, channel, { userId, info: state.infos?.[index] ?? {} })
     }
   }
 
   public receive(socketId: string, rawMessage: string) {
     const session = this.sessions.get(socketId)
-    if (!session) return
+    if (!session) {
+      return
+    }
 
     let message: IncomingMessage
     try {
-      if (rawMessage.length > MAX_FRAME_BYTES) throw new Error('too large')
+      if (rawMessage.length > MAX_FRAME_BYTES) {
+        throw new Error('too large')
+      }
       message = parseMessage(rawMessage)
     } catch {
       this.sendError(session, 4300, 'Invalid message format')
@@ -155,28 +164,38 @@ export class RealtimeNamespace {
 
   public disconnect(socketId: string) {
     const session = this.sessions.get(socketId)
-    if (!session) return
+    if (!session) {
+      return
+    }
     this.sessions.delete(socketId)
     for (const channel of session.channels.keys()) {
       this.leave(session, channel)
     }
-    if (session.user) this.untie(session.user.userId, session)
+    if (session.user) {
+      this.untie(session.user.userId, session)
+    }
   }
 
   // Serialized once, sent to every subscriber but exceptId.
   public broadcast(event: BroadcastEvent): number {
     const sessions = this.channels.get(event.channel)
-    if (!sessions) return 0
+    if (!sessions) {
+      return 0
+    }
     const outgoing: OutgoingMessage = {
       event: event.event,
       channel: event.channel,
       data: event.data,
     }
-    if (event.userId) outgoing.user_id = event.userId
+    if (event.userId) {
+      outgoing.user_id = event.userId
+    }
     const message = serializeMessage(outgoing)
     let recipients = 0
     for (const session of sessions) {
-      if (session.id === event.exceptId) continue
+      if (session.id === event.exceptId) {
+        continue
+      }
       this.sendRaw(session, message)
       recipients += 1
     }
@@ -201,7 +220,9 @@ export class RealtimeNamespace {
             exceptId: payload.socket_id,
           })
     }
-    if (!payload.info) return { recipientCount }
+    if (!payload.info) {
+      return { recipientCount }
+    }
     const info = payload.info
     return {
       recipientCount,
@@ -232,7 +253,7 @@ export class RealtimeNamespace {
     return session && encodeState(session)
   }
 
-  public getAllSessions(): SocketSummary[] {
+  public getAllSessions(): Array<SocketSummary> {
     return [...this.sessions.values()].map((session) => ({
       id: session.id,
       channels: [...session.channels.keys()],
@@ -269,7 +290,9 @@ export class RealtimeNamespace {
 
   public getChannel(channel: string): ChannelOccupancy | null {
     const sessions = this.channels.get(channel)
-    if (!sessions) return null
+    if (!sessions) {
+      return null
+    }
     return {
       occupied: true,
       user_count: this.presence.get(channel)?.size ?? 0,
@@ -277,8 +300,10 @@ export class RealtimeNamespace {
     }
   }
 
-  public getChannelUsers(channel: string): { id: string }[] | null {
-    if (!isPresenceChannel(channel)) return null
+  public getChannelUsers(channel: string): Array<{ id: string }> | null {
+    if (!isPresenceChannel(channel)) {
+      return null
+    }
     return [...(this.presence.get(channel)?.keys() ?? [])].map((id) => ({ id }))
   }
 
@@ -289,7 +314,9 @@ export class RealtimeNamespace {
     const prefix = options?.filterByPrefix
     const entries: Array<[string, ChannelAttributes]> = []
     for (const channel of this.channels.keys()) {
-      if (prefix && !channel.startsWith(prefix)) continue
+      if (prefix && !channel.startsWith(prefix)) {
+        continue
+      }
       entries.push([channel, this.attributes(channel, options?.info)])
     }
     return { channels: ownRecord(entries) }
@@ -299,18 +326,20 @@ export class RealtimeNamespace {
     channel: string,
     options?: { info?: string },
   ): ChannelQueryResponse | null {
-    if (!this.channels.has(channel)) return null
+    if (!this.channels.has(channel)) {
+      return null
+    }
     return { occupied: true, ...this.attributes(channel, options?.info) }
   }
 
   // The ids of the connections the user is signed in on.
-  public getUserSocketIds(userId: string): string[] {
+  public getUserSocketIds(userId: string): Array<string> {
     return [...(this.users.get(userId)?.keys() ?? [])].map(
       (session) => session.id,
     )
   }
 
-  public queryChannelUsers(channel: string): { id: string }[] | null {
+  public queryChannelUsers(channel: string): Array<{ id: string }> | null {
     return this.getChannelUsers(channel)
   }
 
@@ -334,7 +363,9 @@ export class RealtimeNamespace {
     })
     let sent = 0
     for (const session of this.users.get(userId)?.keys() ?? []) {
-      if (session.user?.userId !== userId) continue
+      if (session.user?.userId !== userId) {
+        continue
+      }
       this.sendRaw(session, message)
       sent += 1
     }
@@ -360,7 +391,8 @@ export class RealtimeNamespace {
 
     let parsed: JsonValue
     try {
-      parsed = JSON.parse(userData)
+      // SAFETY: JSON.parse returns JSON values.
+      parsed = JSON.parse(userData) as JsonValue
     } catch {
       this.sendError(session, 4009, 'Invalid user_data JSON')
       return
@@ -407,15 +439,22 @@ export class RealtimeNamespace {
       this.sendError(session, 4300, 'Connection state limit reached')
       return false
     }
-    if (session.connection.save?.(state) === false) return false
+    if (session.connection.save?.(state) === false) {
+      return false
+    }
     const isNew = !session.user
-    if (session.user) session.user.info = info
-    else this.signIn(session, userId, info)
+    if (session.user) {
+      session.user.info = info
+    } else {
+      this.signIn(session, userId, info)
+    }
     this.send(session, {
       event: 'pusher:signin_success',
       data: { user_data: userData },
     })
-    if (isNew) this.emit(() => this.hooks.onSignin?.(userId, session.id))
+    if (isNew) {
+      this.emit(() => this.hooks.onSignin?.(userId, session.id))
+    }
     return true
   }
 
@@ -473,7 +512,9 @@ export class RealtimeNamespace {
     let membership: Presence | null = null
     if (isPresenceChannel(channel)) {
       membership = this.presenceMember(session, channel, channelData)
-      if (!membership) return
+      if (!membership) {
+        return
+      }
     }
     if (session.channels.size >= MAX_CHANNELS_PER_CONNECTION) {
       this.sendError(session, 4300, 'Channel limit reached', channel)
@@ -485,7 +526,9 @@ export class RealtimeNamespace {
       return
     }
 
-    if (session.connection.save?.(state) === false) return
+    if (session.connection.save?.(state) === false) {
+      return
+    }
     this.join(session, channel, membership, true)
   }
 
@@ -499,7 +542,8 @@ export class RealtimeNamespace {
     if (channelData !== undefined) {
       let parsed: JsonValue
       try {
-        parsed = JSON.parse(channelData)
+        // SAFETY: JSON.parse returns JSON values.
+        parsed = JSON.parse(channelData) as JsonValue
       } catch {
         parsed = null
       }
@@ -556,7 +600,9 @@ export class RealtimeNamespace {
 
   private handleClientEvent(session: Session, message: IncomingMessage) {
     const channel = message.channel
-    if (!isValidEventName(message.event)) return
+    if (!isValidEventName(message.event)) {
+      return
+    }
     if (!channel || !isProtectedChannel(channel)) {
       this.sendError(
         session,
@@ -570,7 +616,9 @@ export class RealtimeNamespace {
       this.sendError(session, 4009, 'Client events are not enabled', channel)
       return
     }
-    if (!session.channels.has(channel)) return
+    if (!session.channels.has(channel)) {
+      return
+    }
 
     const second = Math.floor(Date.now() / 1000)
     if (session.clientEventSecond !== second) {
@@ -596,7 +644,9 @@ export class RealtimeNamespace {
       exceptId: session.id,
     }
     const membership = session.channels.get(channel)
-    if (membership) event.userId = membership.userId
+    if (membership) {
+      event.userId = membership.userId
+    }
     this.broadcast(event)
     this.emit(() => this.hooks.onClientEvent?.(event))
   }
@@ -626,8 +676,9 @@ export class RealtimeNamespace {
         this.presence.set(channel, members)
       }
       const member = members.get(membership.userId)
-      if (member) member.sessions.add(session)
-      else {
+      if (member) {
+        member.sessions.add(session)
+      } else {
         members.set(membership.userId, {
           sessions: new Set([session]),
           info: membership.info,
@@ -637,9 +688,13 @@ export class RealtimeNamespace {
       this.tie(membership.userId, session)
     }
 
-    if (!announce) return
+    if (!announce) {
+      return
+    }
     this.sendSubscriptionSucceeded(session, channel)
-    if (!occupied) this.emit(() => this.hooks.onChannelOccupied?.(channel))
+    if (!occupied) {
+      this.emit(() => this.hooks.onChannelOccupied?.(channel))
+    }
     if (membership && newMember) {
       this.broadcast({
         channel,
@@ -668,7 +723,9 @@ export class RealtimeNamespace {
         member.info = next?.channels.get(channel)?.info ?? member.info
       } else if (members && member) {
         members.delete(membership.userId)
-        if (members.size === 0) this.presence.delete(channel)
+        if (members.size === 0) {
+          this.presence.delete(channel)
+        }
         this.broadcast({
           channel,
           event: 'pusher_internal:member_removed',
@@ -704,9 +761,14 @@ export class RealtimeNamespace {
   private untie(userId: string, session: Session) {
     const sessions = this.users.get(userId)
     const count = sessions?.get(session) ?? 0
-    if (count > 1) sessions?.set(session, count - 1)
-    else sessions?.delete(session)
-    if (sessions?.size === 0) this.users.delete(userId)
+    if (count > 1) {
+      sessions?.set(session, count - 1)
+    } else {
+      sessions?.delete(session)
+    }
+    if (sessions?.size === 0) {
+      this.users.delete(userId)
+    }
   }
 
   private overBudget(state: SessionState) {
@@ -724,7 +786,9 @@ export class RealtimeNamespace {
     const requested = new Set(info?.split(',').map((value) => value.trim()))
     const attributes: ChannelAttributes = {}
     const sessions = this.channels.get(channel)
-    if (!sessions) return attributes
+    if (!sessions) {
+      return attributes
+    }
     if (isPresenceChannel(channel)) {
       if (requested.has('user_count')) {
         attributes.user_count = this.presence.get(channel)?.size ?? 0
@@ -812,8 +876,10 @@ function encodeState(
   }
 
   const state: SessionState = { id: session.id, channels: [] }
-  if (user) state.user = [user.userId, user.info]
-  const infos: UserInfo[] = []
+  if (user) {
+    state.user = [user.userId, user.info]
+  }
+  const infos: Array<UserInfo> = []
   const indexes = new Map<string, number>()
   for (const [channel, membership] of entries) {
     if (!membership) {
@@ -829,7 +895,9 @@ function encodeState(
     state.presence ??= []
     state.presence.push([channel, membership.userId, index])
   }
-  if (infos.length > 0) state.infos = infos
+  if (infos.length > 0) {
+    state.infos = infos
+  }
   return state
 }
 

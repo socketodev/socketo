@@ -13,7 +13,9 @@ function byteOrder(a: string | undefined, b: string | undefined): number {
 export function safeTimingEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a)
   const bufB = Buffer.from(b)
-  if (bufA.byteLength !== bufB.byteLength) return false
+  if (bufA.byteLength !== bufB.byteLength) {
+    return false
+  }
   return timingSafeEqual(bufA, bufB)
 }
 
@@ -91,14 +93,18 @@ export function verifyRestAuth(options: {
   ) {
     const bodyMd5 = query.get('body_md5')
     const expectedMd5 = createHash('md5').update(body).digest('hex')
-    if (!bodyMd5 || !safeTimingEqual(bodyMd5, expectedMd5)) return false
+    if (!bodyMd5 || !safeTimingEqual(bodyMd5, expectedMd5)) {
+      return false
+    }
   }
 
   const queryEntries = [...query.entries()]
-    .filter(([key]) => key.toLowerCase() !== 'auth_signature')
-    .map(([key, val]) => [key.toLowerCase(), val])
-    .sort(([a], [b]) => byteOrder(a, b))
-    .map(([key, val]) => `${key}=${val}`)
+    .flatMap(([key, val]) => {
+      const name = key.toLowerCase()
+      return name === 'auth_signature' ? [] : [{ name, val }]
+    })
+    .sort((a, b) => byteOrder(a.name, b.name))
+    .map(({ name, val }) => `${name}=${val}`)
     .join('&')
 
   const stringToSign = `${method.toUpperCase()}\n${path}\n${queryEntries}`
@@ -119,7 +125,7 @@ export function signRestRequest(options: {
   appSecret: string
 }): SignedRestRequest {
   const { method, path, body, appKey, appSecret } = options
-  const entries: [string, string][] = [
+  const entries: Array<[string, string]> = [
     ['auth_key', appKey],
     ['auth_timestamp', String(Math.floor(Date.now() / 1000))],
     ['auth_version', '1.0'],
@@ -163,7 +169,9 @@ export function verifyWebhookSignature(
   expectedAppKey: string,
   expectedAppSecret: string,
 ): boolean {
-  if (keyHeader !== expectedAppKey) return false
+  if (keyHeader !== expectedAppKey) {
+    return false
+  }
   const expectedSignature = createWebhookSignature(rawBody, expectedAppSecret)
   return safeTimingEqual(signatureHeader, expectedSignature)
 }

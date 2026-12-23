@@ -31,6 +31,10 @@ export function secretMatches(given: string, secret: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
+function tokenPart(value: JsonObject) {
+  return Buffer.from(JSON.stringify(value)).toString('base64url')
+}
+
 // A user token as the SDKs sign it, for the REPL's /token: one hour.
 export function signUserToken(
   userId: string,
@@ -38,9 +42,7 @@ export function signUserToken(
   secret: string,
 ): string {
   const iat = Math.floor(Date.now() / 1000)
-  const part = (value: JsonObject) =>
-    Buffer.from(JSON.stringify(value)).toString('base64url')
-  const unsigned = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: userId, app: appId, iat, exp: iat + 3600 })}`
+  const unsigned = `${tokenPart({ alg: 'HS256', typ: 'JWT' })}.${tokenPart({ sub: userId, app: appId, iat, exp: iat + 3600 })}`
   const signature = createHmac('sha256', secret)
     .update(unsigned)
     .digest('base64url')

@@ -1,5 +1,6 @@
 import { bindings, defineConfig, exports } from 'cf/config'
 
+// oxlint-disable-next-line import/no-namespace -- cf takes the entrypoint as a namespace
 import * as entrypoint from './src/index' with { type: 'cf-worker' }
 
 // The Worker and its two Durable Objects (src/index.ts exports them). The DOs are reached through

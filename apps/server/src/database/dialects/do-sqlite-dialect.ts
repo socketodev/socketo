@@ -50,8 +50,9 @@ class DoSqliteDriver implements Driver {
   }
 
   async acquireConnection(): Promise<DatabaseConnection> {
-    if (!this.#connection)
+    if (!this.#connection) {
       throw new Error('Database connection is not initialized')
+    }
     return this.#connection
   }
 
@@ -87,7 +88,7 @@ class DoSqliteConnection implements DatabaseConnection {
       ...compiledQuery.parameters,
     )
     // SAFETY: Kysely's O is the row shape requested by this compiled query.
-    const rows = cursor.toArray() as O[]
+    const rows = cursor.toArray() as Array<O>
 
     return {
       insertId: undefined,
@@ -111,20 +112,20 @@ class DoSqliteIntrospector implements DatabaseIntrospector {
     this.#storage = storage
   }
 
-  async getSchemas(): Promise<SchemaMetadata[]> {
+  async getSchemas(): Promise<Array<SchemaMetadata>> {
     // SQLite doesn't support schemas.
     return []
   }
 
   async getTables(
     options: DatabaseMetadataOptions = { withInternalKyselyTables: false },
-  ): Promise<TableMetadata[]> {
+  ): Promise<Array<TableMetadata>> {
     let query = this.#db
       // @ts-expect-error - sqlite_master is not in the schema
       .selectFrom('sqlite_master')
-      // @ts-expect-error
+      // @ts-expect-error - sqlite_master is not in the schema
       .where('type', 'in', ['table', 'view'])
-      // @ts-expect-error
+      // @ts-expect-error - sqlite_master is not in the schema
       .where('name', 'not like', 'sqlite_%')
       // @ts-expect-error - D1 internal tables
       .where('name', 'not like', '_cf_%')
@@ -133,9 +134,9 @@ class DoSqliteIntrospector implements DatabaseIntrospector {
 
     if (!options.withInternalKyselyTables) {
       query = query
-        // @ts-expect-error
+        // @ts-expect-error - sqlite_master is not in the schema
         .where('name', '!=', DEFAULT_MIGRATION_TABLE)
-        // @ts-expect-error
+        // @ts-expect-error - sqlite_master is not in the schema
         .where('name', '!=', DEFAULT_MIGRATION_LOCK_TABLE)
     }
 
@@ -145,23 +146,21 @@ class DoSqliteIntrospector implements DatabaseIntrospector {
       return []
     }
 
-    const columnInfoList = await Promise.all(
-      tables.map((table) => {
-        const cursor = this.#storage.exec(
-          'SELECT * FROM pragma_table_info(?)',
-          table.name,
-        )
-        // SAFETY: pragma_table_info returns the declared SQLite column metadata shape.
-        return cursor.toArray() as Array<{
-          cid: number
-          name: string
-          type: string
-          notnull: number
-          dflt_value: string | null
-          pk: number
-        }>
-      }),
-    )
+    const columnInfoList = tables.map((table) => {
+      const cursor = this.#storage.exec(
+        'SELECT * FROM pragma_table_info(?)',
+        table.name,
+      )
+      // SAFETY: pragma_table_info returns the declared SQLite column metadata shape.
+      return cursor.toArray() as Array<{
+        cid: number
+        name: string
+        type: string
+        notnull: number
+        dflt_value: string | null
+        pk: number
+      }>
+    })
 
     return tables.map((table, index) => {
       const columnInfo = columnInfoList[index]
@@ -172,7 +171,7 @@ class DoSqliteIntrospector implements DatabaseIntrospector {
         ?.find((it) => it.toLowerCase().includes('autoincrement'))
         ?.split(/\s+/)
         ?.filter(Boolean)?.[0]
-        ?.replace(/["`]/g, '')
+        ?.replaceAll(/["`]/g, '')
 
       // In SQLite, `INTEGER PRIMARY KEY` is always an alias for rowid
       // and auto-increments even without the explicit AUTOINCREMENT keyword.
@@ -193,7 +192,7 @@ class DoSqliteIntrospector implements DatabaseIntrospector {
           dataType: col.type,
           isNullable: !col.notnull,
           isAutoIncrementing: col.name === autoIncrementCol,
-          hasDefaultValue: col.dflt_value != null,
+          hasDefaultValue: col.dflt_value !== null,
         })),
       }
     })
