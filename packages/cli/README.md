@@ -1,20 +1,45 @@
 # @socketo/cli
 
-Local Pusher-compatible WebSocket server. Drop-in replacement for Pusher Channels during development — same protocol, zero config, no API key needed.
+Local [Socketo](https://socketo.dev) server for development, without an account. One port serves the Pusher Channels protocol, for Pusher's own libraries, and Socketo's push API, for Socketo's SDKs.
 
-Built on [Node.js](https://nodejs.org/) 22 or later, [ws](https://github.com/websockets/ws) and [Hono](https://hono.dev/), with in-memory state.
+It needs [Node.js](https://nodejs.org/) 22 or later:
 
 ```bash
-npx @socketo/cli
-# or
-npx @socketo/cli start -v -p 8787 -H 0.0.0.0
+npx @socketo/cli start
 ```
 
-Server listens at `ws://localhost:8787` (zero config).
+It listens on `localhost:8787` with one app:
+
+| App ID      | App key     | App secret     |
+| ----------- | ----------- | -------------- |
+| `app_local` | `app_local` | `sk_local_dev` |
+
+To reach it from a phone, start it with `--host 0.0.0.0` and use your computer's address.
 
 ## Push API
 
-The same server, on the same port, also runs Socketo's push API for the same app: the HTTP API under `/v1/apps/app_local` and the WebSocket at `/v1/apps/app_local/ws`, with the secret `sk_local_dev`. A user signed in with `pusher:signin` on `/app/app_local` gets the events published to them there, and a topic's or a channel's. Notifications are printed and kept in memory, never sent; `GET /local/pushes?eventId=` returns them. How to use it from an app: [Local server](https://socketo.dev/docs/local-server).
+With [`@socketo/node`](https://www.npmjs.com/package/@socketo/node) in your backend:
+
+```ts
+import { PushClient } from '@socketo/node'
+
+const push = new PushClient({
+  appId: 'app_local',
+  appSecret: 'sk_local_dev',
+  baseUrl: 'http://localhost:8787',
+})
+
+await push.publish({
+  to: { userId: 'u_123' },
+  event: 'message.created',
+  data: { text: 'hi' },
+  push: { title: 'New message', body: 'hi' },
+})
+```
+
+[`@socketo/react-native`](https://www.npmjs.com/package/@socketo/react-native) takes the same `appId` and `baseUrl`. The HTTP API is under `/v1/apps/app_local`, the WebSocket at `/v1/apps/app_local/ws`.
+
+A connected user gets the event live, also one signed in with `pusher:signin` through Pusher's libraries. For the devices of a user who is not connected, the notification is printed and kept in memory, never sent; `GET /local/pushes?eventId=` returns it. More in [Local server](https://socketo.dev/docs/local-server).
 
 ## Usage
 
@@ -60,7 +85,13 @@ You can also configure default credentials and webhooks via environment variable
 | `SOCKETO_WEBHOOK_URL`    | Webhook URL for outbound event delivery | _(none)_       |
 | `SOCKETO_WEBHOOK_EVENTS` | Comma-separated event types to dispatch | All events     |
 
-### Client SDK
+### Webhooks
+
+With `--webhook <url>`, the server sends Pusher's webhooks: `channel_occupied`, `channel_vacated`, `member_added`, `member_removed` and `client_event`, or only those in `--webhook-events`. They have Pusher's format and signature, so `pusher.webhook()` of Pusher's server library verifies them. One request can hold several events. A request that gets no answer within 5 seconds, `429` or `5xx` is sent once more, a second later. Failures are logged only with `--verbose`.
+
+## Pusher's libraries
+
+### Client
 
 ```ts
 import Pusher from 'pusher-js'
@@ -74,7 +105,7 @@ const pusher = new Pusher('app_local', {
 })
 ```
 
-### Server SDK
+### Server
 
 ```ts
 import Pusher from 'pusher'
@@ -139,6 +170,8 @@ Interactive Commands (Type / to filter, Tab to complete):
 ```
 
 ## CLI Commands
+
+The commands below talk to a running server. If it was started with another port, host, key or secret, pass them the same options. `socketo` is the command after `npm install -g @socketo/cli`; without it, write `npx @socketo/cli`.
 
 ### `socketo subscribe <channel>`
 
@@ -238,9 +271,14 @@ Query params: `?filter_by_prefix=` and `?info=user_count,subscription_count`.
 
 As with Pusher, an event goes to at most 100 channels and carries at most 10 KB of data; past either, the trigger is refused with `400`.
 
+**Limits**
+
+- A connection: 50 channels, 32 KB a message, and 10 client events a second of 10 KB each.
+- A presence channel: 100 members, each with a `user_id` of 128 characters and a `user_info` of 1 KB.
+
 **State**
 
-Connection state survives indefinitely in-memory. Channels, members, and user data persist across requests.
+Everything is kept in memory and gone when you stop the server.
 
 **CORS**
 
