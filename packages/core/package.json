@@ -3,7 +3,7 @@
   "version": "0.0.9",
   "private": true,
   "description": "Pusher protocol 7 core shared by the Socketo server and CLI: sessions, channels, presence, auth and webhooks",
-  "license": "GPL-3.0",
+  "license": "GPL-3.0-only",
   "files": [
     "src",
     "dist"

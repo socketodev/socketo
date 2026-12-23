@@ -2,6 +2,7 @@
   "name": "@socketo/server",
   "version": "0.0.9",
   "private": true,
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 8787",

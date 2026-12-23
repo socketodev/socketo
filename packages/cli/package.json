@@ -11,7 +11,7 @@
     "websocket"
   ],
   "homepage": "https://socketo.dev",
-  "license": "GPL-3.0",
+  "license": "GPL-3.0-only",
   "author": "eckoln",
   "repository": {
     "type": "git",
